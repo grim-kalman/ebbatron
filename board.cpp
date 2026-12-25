@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <sstream>
 #include <iostream>
@@ -78,7 +80,7 @@ void Board::load_FEN(const std::string &fen) {
                     } else if (c == '/') {
                         continue;
                     } else {
-                        Color color = islower(c) ? BLACK : WHITE;
+                        Color color = std::islower(c) ? BLACK : WHITE;
                         Piece_Type piece_type = static_cast<Piece_Type>(PIECE_SYMBOLS.find(c) % 6);
                         bitboards[color][piece_type] |= 1ULL << square--;
                     }
