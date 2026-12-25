@@ -14,8 +14,7 @@ uint64_t Move_Generator::get_pawn_moves(const uint8_t &square) {
     uint64_t blocked_squares = (block_north | block_south);
     return (pawn_moves[board.active_color][square] & ~blocked_squares & ~board.occupied()) |
            (pawn_attacks[board.active_color][square] & board.colors[1 - board.active_color]);
-} /// idé att testa: förberäkna alla möjligheter: pawn_attacks[pawn_offset(active_color + square) + pext(all_pieces, pawn_masks[square])]
-/// + (pawn_attacks[board.active_color][square] & board.bitboards[1 - board.active_color][PIECES]);?? kan vi kombinera dessa?
+}
 
 uint64_t Move_Generator::get_rook_moves(const uint8_t &square) {
     return sliding_attacks[rook_offsets[square] + pext(board.occupied(), rook_masks[square])] & 
