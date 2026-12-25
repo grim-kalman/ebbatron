@@ -2,6 +2,14 @@
 #include "lookup_tables.h"
 #include "utilities.h"
 
+static inline uint64_t rook_attacks(Square square, uint64_t blockers) {
+    return sliding_attacks[rook_offsets[square] + pext(blockers, rook_masks[square])];
+}
+
+static inline uint64_t bishop_attacks(Square square, uint64_t blockers) {
+    return sliding_attacks[bishop_offsets[square] + pext(blockers, bishop_masks[square])];
+}
+
 template <Color us>
 Pawn_Moves Move_Generator<us>::get_pawn_moves() const {
     uint64_t pawns   = board.pieces[PAWN] & own_pieces();
@@ -12,14 +20,12 @@ Pawn_Moves Move_Generator<us>::get_pawn_moves() const {
 
 template <Color us>
 uint64_t Move_Generator<us>::get_rook_moves(Square square) const {
-    uint64_t attacks = sliding_attacks[rook_offsets[square] + pext(board.occupied(), rook_masks[square])];
-    return attacks & ~own_pieces();
+    return rook_attacks(square, board.occupied()) & ~own_pieces();
 }
 
 template <Color us>
 uint64_t Move_Generator<us>::get_bishop_moves(Square square) const {
-    uint64_t attacks = sliding_attacks[bishop_offsets[square] + pext(board.occupied(), bishop_masks[square])];
-    return attacks & ~own_pieces();
+    return bishop_attacks(square, board.occupied()) & ~own_pieces();
 }
 
 template <Color us>
