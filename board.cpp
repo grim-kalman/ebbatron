@@ -53,16 +53,15 @@ void Board::populate_bitboards(const std::string &placement) {
             int empty_squares = c - '0';
             square -= empty_squares;
         } else {
-            put_piece(Piece(PIECE_SYMBOLS.find(c)), square);
+            put_piece(Piece(PIECE_SYMBOLS.find(c)), Square(square));
             square--;
         }
     }
 }
 
-void Board::put_piece(Piece piece, int square) {
-    uint64_t bit = 1ULL << square;
-    pieces[type_of(piece)] |= bit;
-    colors[color_of(piece)] |= bit;
+void Board::put_piece(Piece piece, Square square) {
+    pieces[type_of(piece)] |= bit(square);
+    colors[color_of(piece)] |= bit(square);
     piece_on[square] = piece;
 }
 
@@ -81,7 +80,7 @@ void Board::set_castling_rights(const std::string &castling) {
 }
 
 void Board::set_en_passant_square(const std::string &en_passant) {
-    en_passant_square = (en_passant == "-") ? 0 : string_to_position(en_passant);
+    en_passant_square = (en_passant == "-") ? 0 : bit(parse_square(en_passant));
 }
 
 void Board::reset_bitboards() {

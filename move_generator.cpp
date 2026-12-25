@@ -11,30 +11,30 @@ Pawn_Moves Move_Generator<us>::get_pawn_moves() const {
 }
 
 template <Color us>
-uint64_t Move_Generator<us>::get_rook_moves(uint8_t square) const {
+uint64_t Move_Generator<us>::get_rook_moves(Square square) const {
     return sliding_attacks[rook_offsets[square] + pext(board.occupied(), rook_masks[square])] & 
     ~board.colors[us];
 }
 
 template <Color us>
-uint64_t Move_Generator<us>::get_bishop_moves(uint8_t square) const {
+uint64_t Move_Generator<us>::get_bishop_moves(Square square) const {
     return sliding_attacks[bishop_offsets[square] + pext(board.occupied(), bishop_masks[square])] & 
     ~board.colors[us];
 }
 
 template <Color us>
-uint64_t Move_Generator<us>::get_queen_moves(uint8_t square) const {
+uint64_t Move_Generator<us>::get_queen_moves(Square square) const {
     return get_rook_moves(square) | get_bishop_moves(square);
 }
 
 template <Color us>
-uint64_t Move_Generator<us>::get_knight_moves(uint8_t square) const {
+uint64_t Move_Generator<us>::get_knight_moves(Square square) const {
     return  knight_attacks[square] & 
     ~board.colors[us];
 }
 
 template <Color us>
-uint64_t Move_Generator<us>::get_king_moves(uint8_t square) const {
+uint64_t Move_Generator<us>::get_king_moves(Square square) const {
     return  king_attacks[square] & 
     ~board.colors[us];
 }

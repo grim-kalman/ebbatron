@@ -2,7 +2,7 @@
 
 #include "board.h"
 
-constexpr uint64_t G_SQUARES = 0x0200000000000002ULL;
+constexpr uint64_t G_SQUARES = bit(G1) | bit(G8);
 constexpr uint64_t A_FILE    = 0x8080808080808080ULL;
 constexpr uint64_t H_FILE    = 0x0101010101010101ULL;
 constexpr uint64_t RANK_1    = 0x00000000000000FFULL;
@@ -52,11 +52,11 @@ public:
     explicit Move_Generator(const Board &board) : board(board) {}
 
     Pawn_Moves get_pawn_moves() const;
-    uint64_t get_rook_moves(uint8_t square) const;
-    uint64_t get_bishop_moves(uint8_t square) const;
-    uint64_t get_queen_moves(uint8_t square) const;
-    uint64_t get_knight_moves(uint8_t square) const;
-    uint64_t get_king_moves(uint8_t square) const;
+    uint64_t get_rook_moves(Square square) const;
+    uint64_t get_bishop_moves(Square square) const;
+    uint64_t get_queen_moves(Square square) const;
+    uint64_t get_knight_moves(Square square) const;
+    uint64_t get_king_moves(Square square) const;
     uint64_t get_castling_moves() const;
     // Add other move generation functions here
 
