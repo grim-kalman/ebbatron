@@ -6,14 +6,12 @@ Move_Generator::Move_Generator(const Board &board) : board(board) {
     // Constructor implementation
 }
 
-uint64_t Move_Generator::get_pawn_moves(const uint8_t &square) {
-    uint64_t block_north = ((1ULL << square) << 8) & board.occupied();
-    block_north |= block_north << 8;
-    uint64_t block_south = ((1ULL << square) >> 8) & board.occupied();
-    block_south |= block_south >> 8;
-    uint64_t blocked_squares = (block_north | block_south);
-    return (pawn_moves[board.active_color][square] & ~blocked_squares & ~board.occupied()) |
-           (pawn_attacks[board.active_color][square] & board.colors[1 - board.active_color]);
+Pawn_Moves Move_Generator::get_pawn_moves() {
+    Color us = Color(board.active_color);
+    uint64_t pawns   = board.pieces[PAWN] & board.colors[us];
+    uint64_t empty   = ~board.occupied();
+    uint64_t enemies = board.colors[1 - us] | board.en_passant_square;
+    return pawn_moves_for(pawns, empty, enemies, us);
 }
 
 uint64_t Move_Generator::get_rook_moves(const uint8_t &square) {
