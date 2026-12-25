@@ -7,12 +7,12 @@ Move_Generator::Move_Generator(const Board &board) : board(board) {
 }
 
 uint64_t Move_Generator::get_pawn_moves(const uint8_t &square) {
-    uint64_t block_north = (1ULL << (square + 8)) & board.all_pieces;
+    uint64_t block_north = ((1ULL << square) << 8) & board.all_pieces;
     block_north |= block_north << 8;
-    uint64_t block_south = (1ULL << (square - 8)) & board.all_pieces;
+    uint64_t block_south = ((1ULL << square) >> 8) & board.all_pieces;
     block_south |= block_south >> 8;
     uint64_t blocked_squares = (block_north | block_south);
-    return (pawn_moves[board.active_color][square] & ~blocked_squares) |
+    return (pawn_moves[board.active_color][square] & ~blocked_squares & ~board.all_pieces) |
            (pawn_attacks[board.active_color][square] & board.bitboards[1 - board.active_color][PIECES]);
 } /// idé att testa: förberäkna alla möjligheter: pawn_attacks[pawn_offset(active_color + square) + pext(all_pieces, pawn_masks[square])]
 /// + (pawn_attacks[board.active_color][square] & board.bitboards[1 - board.active_color][PIECES]);?? kan vi kombinera dessa?
