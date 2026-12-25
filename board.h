@@ -52,5 +52,5 @@ public:
     uint64_t castling_rights;
     uint64_t en_passant_square;
     uint8_t half_move_clock;
-    uint8_t full_move_number;
+    uint16_t full_move_number;
 };
