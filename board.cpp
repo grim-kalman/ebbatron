@@ -38,29 +38,20 @@ Board::Board(const std::string &fen) {
 }
 
 void Board::print_board() const {
-    for (size_t square = 0; square < BOARD_SIZE; square++) {
-        bool found_piece = false;
+    for (int square = 63; square >= 0; square--) {
+        std::cout << piece_symbol_at(square) << ' ';
+        if (square % 8 == 0) std::cout << '\n';
+    }
+}
 
-        for (Color color : {WHITE, BLACK}) {
-            for (Piece_Type piece_type : {PAWN, KNIGHT, BISHOP, ROOK, QUEEN, KING}) {
-                uint64_t mask = 1ULL << (63 - square);
-                if (bitboards[color][piece_type] & mask) {
-                    std::cout << PIECE_SYMBOLS[color * 6 + piece_type] << ' ';
-                    found_piece = true;
-                    break;
-                }
-            }
-            if (found_piece) break;
-        }
-
-        if (!found_piece) {
-            std::cout << ". ";
-        }
-
-        if ((square & 7) == 7) {
-            std::cout << std::endl;
+char Board::piece_symbol_at(int square) const {
+    uint64_t mask = 1ULL << square;
+    for (Color color : {WHITE, BLACK}) {
+        for (Piece_Type type : {PAWN, KNIGHT, BISHOP, ROOK, QUEEN, KING}) {
+            if (bitboards[color][type] & mask) return PIECE_SYMBOLS[color * 6 + type];
         }
     }
+    return '.';
 }
 
 void Board::load_FEN(const std::string &fen) {

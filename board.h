@@ -55,6 +55,7 @@ public:
     uint16_t full_move_number;
 
 private:
+    char piece_symbol_at(int square) const;
     void set_bitboards(const std::string &placement);
     void populate_bitboards(const std::string &placement);
     void set_active_color(const std::string &color);

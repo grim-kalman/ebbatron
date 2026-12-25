@@ -1,17 +1,10 @@
 #include <iostream>
 #include "utilities.h"
 
-void print_bitboard(const uint64_t &bb) {
-    for (int rank = 7; rank >= 0; --rank) {
-        for (int file = 7; file >= 0; --file) {
-            uint64_t square_mask = 1ULL << (rank * 8 + file);
-            if (bb & square_mask) {
-                std::cout << "1 ";
-            } else {
-                std::cout << ". ";
-            }
-        }
-        std::cout << std::endl;
+void print_bitboard(uint64_t bb) {
+    for (int square = 63; square >= 0; square--) {
+        std::cout << (get_bit(bb, square) ? '1' : '.') << ' ';
+        if (square % 8 == 0) std::cout << '\n';
     }
 }
 

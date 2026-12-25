@@ -23,5 +23,5 @@ inline uint8_t get_bit(uint64_t bb, uint8_t square) {
     return (bb >> square) & 1ULL;
 }
 
-void print_bitboard(const uint64_t &bb);
+void print_bitboard(uint64_t bb);
 uint64_t string_to_position(const std::string &str);
