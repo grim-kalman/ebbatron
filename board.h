@@ -18,10 +18,13 @@ enum Color : uint8_t {
 };
 
 enum Piece : uint8_t {
-    W_PAWN, W_KNIGHT, W_BISHOP, W_ROOK, W_QUEEN, W_KING,
-    B_PAWN, B_KNIGHT, B_BISHOP, B_ROOK, B_QUEEN, B_KING,
-    NO_PIECE
+    W_PAWN = 0, W_KNIGHT, W_BISHOP, W_ROOK, W_QUEEN, W_KING,
+    NO_PIECE = 6,
+    B_PAWN = 8, B_KNIGHT, B_BISHOP, B_ROOK, B_QUEEN, B_KING,
 };
+
+constexpr Piece_Type type_of(Piece piece) { return Piece_Type(piece & 7); }
+constexpr Color color_of(Piece piece) { return Color(piece >> 3); }
 
 enum Castling_Type : uint64_t {
     CASTLE_NONE = 0ULL,
@@ -31,7 +34,7 @@ enum Castling_Type : uint64_t {
     CASTLE_BLACK_QUEENSIDE = 2305843009213693952ULL
 };
 
-const std::string PIECE_SYMBOLS = "PNBRQKpnbrqk.";
+const std::string PIECE_SYMBOLS = "PNBRQK. pnbrqk";
 const std::string START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
 class Board {

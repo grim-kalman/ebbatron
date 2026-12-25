@@ -61,8 +61,8 @@ void Board::populate_bitboards(const std::string &placement) {
 
 void Board::put_piece(Piece piece, int square) {
     uint64_t bit = 1ULL << square;
-    pieces[piece % 6] |= bit;
-    colors[piece / 6] |= bit;
+    pieces[type_of(piece)] |= bit;
+    colors[color_of(piece)] |= bit;
     piece_on[square] = piece;
 }
 
