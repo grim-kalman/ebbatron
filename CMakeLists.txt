@@ -20,12 +20,16 @@ add_executable(ebbatron
     utilities.cpp
 )
 
-target_compile_options(ebbatron PRIVATE -march=native -mbmi2 -Wall -Wextra)
+target_compile_options(ebbatron PRIVATE -march=native -Wall -Wextra)
 
 include(CheckIPOSupported)
 check_ipo_supported(RESULT ipo_supported)
 if(ipo_supported)
     set_property(TARGET ebbatron PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+endif()
+
+if(NOT APPLE)
+    target_link_options(ebbatron PRIVATE $<$<CONFIG:Release>:-static>)
 endif()
 
 if(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
