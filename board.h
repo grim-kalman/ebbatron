@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 enum Piece_Type : uint8_t {
     PAWN,
@@ -34,8 +35,8 @@ enum Castling_Type : uint64_t {
     CASTLE_BLACK_QUEENSIDE = 2305843009213693952ULL
 };
 
-const std::string PIECE_SYMBOLS = "PNBRQK. pnbrqk";
-const std::string START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+inline constexpr std::string_view PIECE_SYMBOLS = "PNBRQK. pnbrqk";
+inline constexpr std::string_view START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
 class Board {
 public:

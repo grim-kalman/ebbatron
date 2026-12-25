@@ -5,7 +5,7 @@
 #include "board.h"
 #include "utilities.h"
 
-Board::Board() : Board(START_FEN) {}
+Board::Board() : Board(std::string(START_FEN)) {}
 
 Board::Board(const std::string &fen) {
     load_FEN(fen);
