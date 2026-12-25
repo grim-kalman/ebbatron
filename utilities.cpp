@@ -1,26 +1,5 @@
 #include <iostream>
-#include <immintrin.h>
 #include "utilities.h"
-
-uint64_t pext(const uint64_t &bb, const uint64_t &mask) {
-    return _pext_u64(bb, mask);
-}
-
-uint64_t pdep(const uint64_t &bb, const uint64_t &mask) {
-    return _pdep_u64(bb, mask);
-}
-
-uint8_t get_lsb(const uint64_t &bb) {
-    return __builtin_ctzll(bb);
-}
-
-uint8_t pop_count(const uint64_t &bb) {
-    return _mm_popcnt_u64(bb);
-}
-
-uint8_t get_bit(const uint64_t &bb, const uint8_t &square) {
-    return (bb >> square) & 1ULL;
-}
 
 void print_bitboard(const uint64_t &bb) {
     for (int rank = 7; rank >= 0; --rank) {
