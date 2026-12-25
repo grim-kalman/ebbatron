@@ -68,7 +68,7 @@ public:
     Piece piece_on[64];
 
     // Additional game state information
-    uint8_t active_color;
+    Color active_color;
     uint64_t castling_rights;
     uint64_t en_passant_square;
     uint16_t half_move_clock;
