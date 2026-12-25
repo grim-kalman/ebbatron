@@ -1,7 +1,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <sstream>
-#include <iostream>
+#include <print>
 #include "board.h"
 #include "utilities.h"
 
@@ -13,8 +13,8 @@ Board::Board(const std::string &fen) {
 
 void Board::print_board() const {
     for (int square = 63; square >= 0; square--) {
-        std::cout << piece_symbol_at(square) << ' ';
-        if (square % 8 == 0) std::cout << '\n';
+        std::print("{} ", piece_symbol_at(square));
+        if (square % 8 == 0) std::print("\n");
     }
 }
 

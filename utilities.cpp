@@ -1,10 +1,10 @@
-#include <iostream>
+#include <print>
 #include "utilities.h"
 
 void print_bitboard(uint64_t bb) {
     for (int square = 63; square >= 0; square--) {
-        std::cout << (get_bit(bb, square) ? '1' : '.') << ' ';
-        if (square % 8 == 0) std::cout << '\n';
+        std::print("{} ", get_bit(bb, square) ? '1' : '.');
+        if (square % 8 == 0) std::print("\n");
     }
 }
 

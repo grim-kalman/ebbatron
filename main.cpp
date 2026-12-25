@@ -1,4 +1,4 @@
-#include <iostream>
+#include <print>
 #include "board.h"
 #include "move_generator.h"
 #include "utilities.h"
@@ -12,9 +12,9 @@ int main() {
     // Generate pawn moves for each square and print them
     for (int i = 0; i < 64; i++) {
         uint64_t moves = gen.get_pawn_moves(i);
-        std::cout << "Pawn moves for square " << i << ":" << std::endl;
+        std::println("Pawn moves for square {}:", i);
         print_bitboard(moves);
-        std::cout << std::endl;
+        std::println("");
     }
 
     return 0;

@@ -2,10 +2,10 @@ cmake_minimum_required(VERSION 3.16)
 project(ebbatron CXX)
 
 if(MSVC)
-    message(FATAL_ERROR "ebbatron uses GCC/Clang builtins; build with GCC or Clang.")
+    message(FATAL_ERROR "ebbatron's build flags are for GCC/Clang; build with GCC or Clang.")
 endif()
 
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
@@ -21,6 +21,12 @@ add_executable(ebbatron
 )
 
 target_compile_options(ebbatron PRIVATE -march=native -Wall -Wextra)
+
+if(MINGW)
+    target_link_libraries(ebbatron PRIVATE stdc++exp)
+    target_compile_options(ebbatron PRIVATE -Wa,-muse-unaligned-vector-move)
+    target_link_options(ebbatron PRIVATE -Wa,-muse-unaligned-vector-move)
+endif()
 
 include(CheckIPOSupported)
 check_ipo_supported(RESULT ipo_supported)
