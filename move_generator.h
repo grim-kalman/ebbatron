@@ -58,7 +58,9 @@ public:
     uint64_t get_knight_moves(Square square) const;
     uint64_t get_king_moves(Square square) const;
     uint64_t get_castling_moves() const;
-    // Add other move generation functions here
 
     const Board &board;
+
+private:
+    uint64_t own_pieces() const { return board.colors[us]; }
 };

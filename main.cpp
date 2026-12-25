@@ -19,7 +19,6 @@ void print_pawn_moves(const Board &board) {
 }
 
 int main() {
-    // Initialize Board from FEN string
     std::string fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
     Board board(fen);
 

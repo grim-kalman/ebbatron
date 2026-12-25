@@ -53,21 +53,17 @@ inline constexpr std::string_view START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPP
 
 class Board {
 public:
-    // Constructor
     Board();
     explicit Board(const std::string &fen);
 
-    // Additional functions
     void print_board() const;
     void load_FEN(const std::string &fen);
     uint64_t occupied() const { return colors[WHITE] | colors[BLACK]; }
 
-    // Bitboards
     uint64_t pieces[6];
     uint64_t colors[2];
     Piece piece_on[64];
 
-    // Additional game state information
     Color active_color;
     uint64_t castling_rights;
     uint64_t en_passant_square;
