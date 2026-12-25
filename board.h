@@ -10,12 +10,17 @@ enum Piece_Type : uint8_t {
     ROOK,
     QUEEN,
     KING,
-    PIECES,
 };
 
 enum Color : uint8_t {
     WHITE,
     BLACK
+};
+
+enum Piece : uint8_t {
+    W_PAWN, W_KNIGHT, W_BISHOP, W_ROOK, W_QUEEN, W_KING,
+    B_PAWN, B_KNIGHT, B_BISHOP, B_ROOK, B_QUEEN, B_KING,
+    NO_PIECE
 };
 
 enum Castling_Type : uint64_t {
@@ -26,7 +31,8 @@ enum Castling_Type : uint64_t {
     CASTLE_BLACK_QUEENSIDE = 2305843009213693952ULL
 };
 
-const std::string PIECE_SYMBOLS = "PNBRQKpnbrqk";
+const std::string PIECE_SYMBOLS = "PNBRQKpnbrqk.";
+const std::string START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
 class Board {
 public:
@@ -38,11 +44,12 @@ public:
     void print_board() const;
     void load_FEN(const std::string &fen);
     void reset_bitboards();
-    void update_bitboards();
+    uint64_t occupied() const { return colors[WHITE] | colors[BLACK]; }
 
     // Bitboards
-    uint64_t bitboards[2][PIECES + 1];
-    uint64_t all_pieces;
+    uint64_t pieces[6];
+    uint64_t colors[2];
+    Piece piece_on[64];
 
     // Additional game state information
     uint8_t active_color;
@@ -53,6 +60,7 @@ public:
 
 private:
     char piece_symbol_at(int square) const;
+    void put_piece(Piece piece, int square);
     void set_bitboards(const std::string &placement);
     void populate_bitboards(const std::string &placement);
     void set_active_color(const std::string &color);

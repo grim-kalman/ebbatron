@@ -5,33 +5,7 @@
 #include "board.h"
 #include "utilities.h"
 
-Board::Board() {
-    // Initialize the bitboards to the starting position
-    bitboards[WHITE][PAWN] =       0b0000000000000000000000000000000000000000000000001111111100000000;
-    bitboards[WHITE][KNIGHT] =     0b0000000000000000000000000000000000000000000000000000000001000010;
-    bitboards[WHITE][BISHOP] =     0b0000000000000000000000000000000000000000000000000000000000100100;
-    bitboards[WHITE][ROOK] =       0b0000000000000000000000000000000000000000000000000000000010000001;
-    bitboards[WHITE][QUEEN] =      0b0000000000000000000000000000000000000000000000000000000000010000;
-    bitboards[WHITE][KING] =       0b0000000000000000000000000000000000000000000000000000000000001000;
-    bitboards[WHITE][PIECES] =     0b0000000000000000000000000000000000000000000000001111111111111111;
-
-    bitboards[BLACK][PAWN] =        0b0000000011111111000000000000000000000000000000000000000000000000;
-    bitboards[BLACK][KNIGHT] =      0b0100001000000000000000000000000000000000000000000000000000000000;
-    bitboards[BLACK][BISHOP] =      0b0010010000000000000000000000000000000000000000000000000000000000;
-    bitboards[BLACK][ROOK] =        0b1000000100000000000000000000000000000000000000000000000000000000;
-    bitboards[BLACK][QUEEN] =       0b0001000000000000000000000000000000000000000000000000000000000000;
-    bitboards[BLACK][KING] =        0b0000100000000000000000000000000000000000000000000000000000000000;
-    bitboards[BLACK][PIECES] =      0b1111111111111111000000000000000000000000000000000000000000000000;
-
-    all_pieces =                    0b1111111111111111000000000000000000000000000000001111111111111111;
-
-    // Initialize the game state variables
-    active_color =      0;      // White to move first
-    castling_rights = CASTLE_WHITE_KINGSIDE | CASTLE_WHITE_QUEENSIDE | CASTLE_BLACK_KINGSIDE | CASTLE_BLACK_QUEENSIDE;
-    en_passant_square = 0;     // 0 for "no en passant"
-    half_move_clock =   0;      // No half-moves made yet (used for the fifty-move rule)
-    full_move_number =  1;      // No full-moves made yet
-}
+Board::Board() : Board(START_FEN) {}
 
 Board::Board(const std::string &fen) {
     load_FEN(fen);
@@ -45,13 +19,7 @@ void Board::print_board() const {
 }
 
 char Board::piece_symbol_at(int square) const {
-    uint64_t mask = 1ULL << square;
-    for (Color color : {WHITE, BLACK}) {
-        for (Piece_Type type : {PAWN, KNIGHT, BISHOP, ROOK, QUEEN, KING}) {
-            if (bitboards[color][type] & mask) return PIECE_SYMBOLS[color * 6 + type];
-        }
-    }
-    return '.';
+    return PIECE_SYMBOLS[piece_on[square]];
 }
 
 void Board::load_FEN(const std::string &fen) {
@@ -74,7 +42,6 @@ void Board::load_FEN(const std::string &fen) {
 void Board::set_bitboards(const std::string &placement) {
     reset_bitboards();
     populate_bitboards(placement);
-    update_bitboards();
 }
 
 void Board::populate_bitboards(const std::string &placement) {
@@ -86,13 +53,17 @@ void Board::populate_bitboards(const std::string &placement) {
             int empty_squares = c - '0';
             square -= empty_squares;
         } else {
-            size_t index = PIECE_SYMBOLS.find(c);
-            Color color = Color(index / 6);
-            Piece_Type type = Piece_Type(index % 6);
-            bitboards[color][type] |= 1ULL << square;
+            put_piece(Piece(PIECE_SYMBOLS.find(c)), square);
             square--;
         }
     }
+}
+
+void Board::put_piece(Piece piece, int square) {
+    uint64_t bit = 1ULL << square;
+    pieces[piece % 6] |= bit;
+    colors[piece / 6] |= bit;
+    piece_on[square] = piece;
 }
 
 void Board::set_active_color(const std::string &color) {
@@ -114,15 +85,7 @@ void Board::set_en_passant_square(const std::string &en_passant) {
 }
 
 void Board::reset_bitboards() {
-    for (auto &bb : bitboards) {
-        std::fill(std::begin(bb), std::end(bb), 0);
-    }
-}
-
-void Board::update_bitboards() {
-        for (Piece_Type piece_type : {PAWN, KNIGHT, BISHOP, ROOK, QUEEN, KING}) {
-            bitboards[WHITE][PIECES] |= bitboards[WHITE][piece_type];
-            bitboards[BLACK][PIECES] |= bitboards[BLACK][piece_type];
-        }
-        all_pieces = bitboards[WHITE][PIECES] | bitboards[BLACK][PIECES];
+    std::fill(std::begin(pieces), std::end(pieces), 0);
+    std::fill(std::begin(colors), std::end(colors), 0);
+    std::fill(std::begin(piece_on), std::end(piece_on), NO_PIECE);
 }
