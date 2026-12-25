@@ -39,7 +39,7 @@ void print_bitboard(const uint64_t &bb) {
 uint64_t string_to_position(const std::string &str) {
     char file = str[0];
     char rank = str[1];
-    int file_index = file - 'a';
+    int file_index = 'h' - file;
     int rank_index = rank - '1';
     int square = rank_index * 8 + file_index;
     return 1ULL << square;
