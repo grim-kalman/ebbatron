@@ -2,44 +2,48 @@
 #include "lookup_tables.h"
 #include "utilities.h"
 
-Move_Generator::Move_Generator(const Board &board) : board(board) {
-    // Constructor implementation
-}
-
-Pawn_Moves Move_Generator::get_pawn_moves() {
-    Color us = Color(board.active_color);
+template <Color us>
+Pawn_Moves Move_Generator<us>::get_pawn_moves() const {
     uint64_t pawns   = board.pieces[PAWN] & board.colors[us];
     uint64_t empty   = ~board.occupied();
-    uint64_t enemies = board.colors[1 - us] | board.en_passant_square;
-    return pawn_moves_for(pawns, empty, enemies, us);
+    uint64_t enemies = board.colors[them] | board.en_passant_square;
+    return pawn_moves_for<us>(pawns, empty, enemies);
 }
 
-uint64_t Move_Generator::get_rook_moves(const uint8_t &square) {
+template <Color us>
+uint64_t Move_Generator<us>::get_rook_moves(uint8_t square) const {
     return sliding_attacks[rook_offsets[square] + pext(board.occupied(), rook_masks[square])] & 
-    ~board.colors[board.active_color];
+    ~board.colors[us];
 }
 
-uint64_t Move_Generator::get_bishop_moves(const uint8_t &square) {
+template <Color us>
+uint64_t Move_Generator<us>::get_bishop_moves(uint8_t square) const {
     return sliding_attacks[bishop_offsets[square] + pext(board.occupied(), bishop_masks[square])] & 
-    ~board.colors[board.active_color];
+    ~board.colors[us];
 }
 
-uint64_t Move_Generator::get_queen_moves(const uint8_t &square) {
+template <Color us>
+uint64_t Move_Generator<us>::get_queen_moves(uint8_t square) const {
     return get_rook_moves(square) | get_bishop_moves(square);
 }
 
-uint64_t Move_Generator::get_knight_moves(const uint8_t &square) {
+template <Color us>
+uint64_t Move_Generator<us>::get_knight_moves(uint8_t square) const {
     return  knight_attacks[square] & 
-    ~board.colors[board.active_color];
+    ~board.colors[us];
 }
 
-uint64_t Move_Generator::get_king_moves(const uint8_t &square) {
+template <Color us>
+uint64_t Move_Generator<us>::get_king_moves(uint8_t square) const {
     return  king_attacks[square] & 
-    ~board.colors[board.active_color];
+    ~board.colors[us];
 }
 
-uint64_t Move_Generator::get_castling_moves() {
+template <Color us>
+uint64_t Move_Generator<us>::get_castling_moves() const {
     uint64_t empty = ~board.occupied();
-    uint64_t own_back_rank = 0xFFULL << (56 * board.active_color);
-    return empty & (empty >> 1) & ((empty << 1) | G_SQUARES) & board.castling_rights & own_back_rank;
+    return empty & (empty >> 1) & ((empty << 1) | G_SQUARES) & board.castling_rights & back_rank<us>();
 }
+
+template class Move_Generator<WHITE>;
+template class Move_Generator<BLACK>;
