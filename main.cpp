@@ -1,6 +1,6 @@
 #include <iostream>
-#include "Board.h"
-#include "Move_Generator.h"
+#include "board.h"
+#include "move_generator.h"
 #include "utilities.h"
 
 int main() {
