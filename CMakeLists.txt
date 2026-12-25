@@ -1,0 +1,37 @@
+cmake_minimum_required(VERSION 3.16)
+project(ebbatron CXX)
+
+if(MSVC)
+    message(FATAL_ERROR "ebbatron uses GCC/Clang builtins; build with GCC or Clang.")
+endif()
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type: Debug or Release" FORCE)
+endif()
+
+add_executable(ebbatron
+    main.cpp
+    board.cpp
+    move_generator.cpp
+    utilities.cpp
+)
+
+target_compile_options(ebbatron PRIVATE -march=native -mbmi2 -Wall -Wextra)
+
+include(CheckIPOSupported)
+check_ipo_supported(RESULT ipo_supported)
+if(ipo_supported)
+    set_property(TARGET ebbatron PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+endif()
+
+if(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    set(DEBUG_CHECKS -fsanitize=undefined -fsanitize-trap=undefined)
+else()
+    set(DEBUG_CHECKS -fsanitize=address,undefined -fno-omit-frame-pointer)
+endif()
+target_compile_options(ebbatron PRIVATE $<$<CONFIG:Debug>:${DEBUG_CHECKS}>)
+target_link_options(ebbatron PRIVATE $<$<CONFIG:Debug>:${DEBUG_CHECKS}>)
