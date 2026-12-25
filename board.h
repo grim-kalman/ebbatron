@@ -51,6 +51,13 @@ public:
     uint8_t active_color;
     uint64_t castling_rights;
     uint64_t en_passant_square;
-    uint8_t half_move_clock;
+    uint16_t half_move_clock;
     uint16_t full_move_number;
+
+private:
+    void set_bitboards(const std::string &placement);
+    void populate_bitboards(const std::string &placement);
+    void set_active_color(const std::string &color);
+    void set_castling_rights(const std::string &castling);
+    void set_en_passant_square(const std::string &en_passant);
 };

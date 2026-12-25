@@ -1,5 +1,4 @@
 #include <algorithm>
-#include <cctype>
 #include <cstdint>
 #include <sstream>
 #include <iostream>
@@ -65,65 +64,62 @@ void Board::print_board() const {
 }
 
 void Board::load_FEN(const std::string &fen) {
-    size_t square = 63;
-    std::stringstream fen_stream(fen);
-    std::string token;
+    std::string placement;
+    std::string color      = "w";
+    std::string castling   = "-";
+    std::string en_passant = "-";
+    half_move_clock  = 0;
+    full_move_number = 1;
 
-    for (int i = 0; i < 6 && fen_stream >> token; i++) {
-        switch (i) {
-            case 0: // Piece placement
-                reset_bitboards();
+    std::istringstream fields(fen);
+    fields >> placement >> color >> castling >> en_passant >> half_move_clock >> full_move_number;
 
-                for (char c : token) {
-                    if (std::isdigit(c)) {
-                        square -= (c - '0');
-                    } else if (c == '/') {
-                        continue;
-                    } else {
-                        Color color = std::islower(c) ? BLACK : WHITE;
-                        Piece_Type piece_type = static_cast<Piece_Type>(PIECE_SYMBOLS.find(c) % 6);
-                        bitboards[color][piece_type] |= 1ULL << square--;
-                    }
-                }
-                update_bitboards();
-                break;
-            case 1: // Active color
-                active_color = (token == "w" ? WHITE : BLACK);
-                break;
-            case 2: // Castling rights
-                castling_rights = CASTLE_NONE;
-                for (char c : token) {
-                    switch (c) {
-                        case 'K':
-                            castling_rights |= CASTLE_WHITE_KINGSIDE;
-                            break;
-                        case 'Q':
-                            castling_rights |= CASTLE_WHITE_QUEENSIDE;
-                            break;
-                        case 'k':
-                            castling_rights |= CASTLE_BLACK_KINGSIDE;
-                            break;
-                        case 'q':
-                            castling_rights |= CASTLE_BLACK_QUEENSIDE;
-                            break;
-                    }
-                }
-                break;
-            case 3: // En passant target square
-                if (token == "-") {
-                    en_passant_square = 0;
-                } else {
-                    en_passant_square = string_to_position(token);
-                }
-                break;
-            case 4: // Half-move clock
-                half_move_clock = std::stoi(token);
-                break;
-            case 5: // Full move number
-                full_move_number = std::stoi(token);
-                break;
+    set_bitboards(placement);
+    set_active_color(color);
+    set_castling_rights(castling);
+    set_en_passant_square(en_passant);
+}
+
+void Board::set_bitboards(const std::string &placement) {
+    reset_bitboards();
+    populate_bitboards(placement);
+    update_bitboards();
+}
+
+void Board::populate_bitboards(const std::string &placement) {
+    int square = 63;
+    for (char c : placement) {
+        if (c == '/') continue;
+
+        if (c >= '1' && c <= '8') {
+            int empty_squares = c - '0';
+            square -= empty_squares;
+        } else {
+            size_t index = PIECE_SYMBOLS.find(c);
+            Color color = Color(index / 6);
+            Piece_Type type = Piece_Type(index % 6);
+            bitboards[color][type] |= 1ULL << square;
+            square--;
         }
     }
+}
+
+void Board::set_active_color(const std::string &color) {
+    active_color = (color == "w") ? WHITE : BLACK;
+}
+
+void Board::set_castling_rights(const std::string &castling) {
+    castling_rights = CASTLE_NONE;
+    for (char c : castling) {
+        if (c == 'K') castling_rights |= CASTLE_WHITE_KINGSIDE;
+        if (c == 'Q') castling_rights |= CASTLE_WHITE_QUEENSIDE;
+        if (c == 'k') castling_rights |= CASTLE_BLACK_KINGSIDE;
+        if (c == 'q') castling_rights |= CASTLE_BLACK_QUEENSIDE;
+    }
+}
+
+void Board::set_en_passant_square(const std::string &en_passant) {
+    en_passant_square = (en_passant == "-") ? 0 : string_to_position(en_passant);
 }
 
 void Board::reset_bitboards() {
