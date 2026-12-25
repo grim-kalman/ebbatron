@@ -2,7 +2,6 @@
 
 #include <cstdint>
 #include <string>
-#include <iostream>
 
 enum Piece_Type : uint8_t {
     PAWN,
@@ -12,7 +11,6 @@ enum Piece_Type : uint8_t {
     QUEEN,
     KING,
     PIECES,
-    ATTACKS,
 };
 
 enum Color : uint8_t {
@@ -28,7 +26,6 @@ enum Castling_Type : uint64_t {
     CASTLE_BLACK_QUEENSIDE = 2305843009213693952ULL
 };
 
-constexpr uint8_t BOARD_SIZE = 64;
 const std::string PIECE_SYMBOLS = "PNBRQKpnbrqk";
 
 class Board {
@@ -44,7 +41,7 @@ public:
     void update_bitboards();
 
     // Bitboards
-    uint64_t bitboards[2][8];
+    uint64_t bitboards[2][PIECES + 1];
     uint64_t all_pieces;
 
     // Additional game state information
