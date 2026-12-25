@@ -42,7 +42,8 @@ uint64_t Move_Generator::get_king_moves(const uint8_t &square) {
 }
 
 uint64_t Move_Generator::get_castling_moves(const uint8_t &square) {
-    return sliding_attacks[rook_offsets[square] + pext(board.all_pieces, rook_masks[square])] &
-    CASTLING_MASK &
-    board.castling_rights;
+    uint64_t rays = sliding_attacks[rook_offsets[square] + pext(board.all_pieces, rook_masks[square])];
+    uint64_t kingside  = (rays & H_CORNERS) << 1;
+    uint64_t queenside = (rays & A_CORNERS) >> 2;
+    return (kingside | queenside) & board.castling_rights;
 }

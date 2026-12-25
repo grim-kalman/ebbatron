@@ -2,7 +2,8 @@
 
 #include "board.h"
 
-constexpr uint64_t CASTLING_MASK = 3891110078048108598ULL;
+constexpr uint64_t H_CORNERS = 0x0100000000000001ULL;
+constexpr uint64_t A_CORNERS = 0x8000000000000080ULL;
 
 class Move_Generator {
 public:
