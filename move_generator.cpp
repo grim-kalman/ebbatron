@@ -14,6 +14,7 @@
 // A rook's moves depend only on the pieces standing on its lines. Which squares matter?
 // For a rook on d4 (x = a square where a piece would change the answer):
 //
+//     a b c d e f g h
 //   8 . . . . . . . .
 //   7 . . . x . . . .        The board edges (d8, d1, a4, h4) don't count: the rook reaches
 //   6 . . . x . . . .        an edge square whether a piece stands there or not, and there is
@@ -22,23 +23,32 @@
 //   3 . . . x . . . .        rook_masks[d4] is exactly these 10 squares.
 //   2 . . . x . . . .
 //   1 . . . . . . . .
-//     a b c d e f g h
 //
 // 10 squares that are each empty or full make only 2^10 = 1024 different patterns. The moves
 // for every pattern were worked out once and stored in sliding_attacks. To look one up we turn
 // "which of my 10 squares are full" into a row number 0..1023.
 //
-// pext (parallel bit extract) does that in one instruction. It picks the bits of the board that
-// sit under the 1s of the mask and packs them side by side at the bottom:
+// pext (parallel bit extract) does that in one instruction. It looks only at the bits under the
+// mask and packs them side by side into a small number. An example:
 //
-//   board:  1 0 1 1 0 0 1 0 1 1 0 1      (a short piece of the 64 bits)
-//   mask:   0 0 1 1 0 1 1 0 0 1 0 0
-//               ↓ ↓   ↓ ↓     ↓
-//   pext:                 1 1 0 1 1      the bits under the mask, packed: the row number
+//     a b c d e f g h
+//   8 . . . . k . . .
+//   7 . . . . . . . .        d6 and f4 are on the rook's lines.
+//   6 . . . p . . . .        e8 and b1 are not, so pext doesn't even look at them.
+//   5 . . . . . . . .
+//   4 . . . R . N . .
+//   3 . . . . . . . .
+//   2 . . . . . . . .
+//   1 . K . . . . . .
+//
+//   the 10 squares in bit order:  d2 d3 g4 f4 e4 c4 b4 d5 d6 d7     (bit order counts from h1,
+//   is a piece there?              0  0  0  1  0  0  0  0  1  0      so it looks jumbled)
+//
+//   packed, bit 9 on the left:    0100001000 = 264, so the answer is row 264 of d4's rows
 //
 //   sliding_attacks[ rook_offsets[d4]  +  pext(board, rook_masks[d4]) ]
 //                    where d4's 1024       which of the 1024
-//                    rows start            patterns we have
+//                    rows start            patterns we have (264)
 //
 // Rooks and bishops share one big table; every square owns its own block of rows in it.
 // Bishops work the same way with their diagonals (bishop_masks).
@@ -66,7 +76,7 @@ static inline uint64_t bishop_attacks(Square square, uint64_t blockers) {
 //   lane:   0      1      2      3      4      5      6      7
 //   move:  << 1   << 8   >> 1   >> 8   << 9   << 7   >> 7   >> 9
 //           ←      ↑      →      ↓      ↖      ↗      ↙      ↘
-//          \_______ rook lines ______/ \_____ bishop lines _____/
+//          \______ straight lines ___/ \____ diagonal lines ____/
 //
 // One instruction then works on all 8 directions at the same time.
 //
@@ -84,8 +94,17 @@ static inline uint64_t bishop_attacks(Square square, uint64_t blockers) {
 //   >> 1 = rotate 64 - 1 = 63      >> 8 = rotate 56      >> 7 = rotate 57      >> 9 = rotate 55
 //
 // STEP_1 moves every lane one square, STEP_2 two squares and STEP_4 four squares.
-// 32 is half the ring, so << 32 and >> 32 are the same rotation: that's why 32 appears twice.
+// Some numbers appear twice in STEP_4 because two directions land on the same rotation:
+// 32 is half the ring, so << 32 and >> 32 are both rotate 32; >> 28 is rotate 36, the same as
+// << 36; and >> 36 is rotate 28, the same as << 28.
 //
+// alignas(64) puts each set of 8 numbers on one cache line, so the CPU reads all 8 at once.
+
+//                                                    ←    ↑    →    ↓    ↖    ↗    ↙    ↘
+alignas(64) static constexpr uint64_t STEP_1[8] = {   1,   8,  63,  56,   9,   7,  57,  55};
+alignas(64) static constexpr uint64_t STEP_2[8] = {   2,  16,  62,  48,  18,  14,  50,  46};
+alignas(64) static constexpr uint64_t STEP_4[8] = {   4,  32,  60,  32,  36,  28,  36,  28};
+
 // ---- Cleaning up: FENCE ---------------------------------------------------------------------
 //
 // Rotating leaves junk in two ways:
@@ -102,61 +121,73 @@ static inline uint64_t bishop_attacks(Square square, uint64_t blockers) {
 // But moving toward the a-file you can never honestly land on the h-file: you would have come
 // from beyond the board. So whatever is on the h-file after a << 1 is junk, and we wipe the
 // whole h-file. Wrapped bits land there too (a8 = bit 63 rotates to bit 0 = h1), so one fence
-// catches both kinds of junk. Every lane wipes the edge behind its direction:
-//
-//   ←  never lands on the h-file        ↖  never on the h-file or rank 1
-//   ↑  never lands on rank 1            ↗  never on the a-file or rank 1
-//   →  never lands on the a-file        ↙  never on the h-file or rank 8
-//   ↓  never lands on rank 8            ↘  never on the a-file or rank 8
-//
-// FENCE keeps every square except that edge. alignas(64) puts each set of 8 numbers on one
-// cache line, so the CPU reads all 8 at once.
+// catches both kinds of junk. Every lane wipes the edge behind its direction and keeps the rest:
 
-//                                                   ←        ↑        →        ↓        ↖        ↗        ↙        ↘
-alignas(64) static constexpr uint64_t STEP_1[8] = { 1,       8,      63,      56,       9,       7,      57,      55};
-alignas(64) static constexpr uint64_t STEP_2[8] = { 2,      16,      62,      48,      18,      14,      50,      46};
-alignas(64) static constexpr uint64_t STEP_4[8] = { 4,      32,      60,      32,      36,      28,      36,      28};
-alignas(64) static constexpr uint64_t FENCE[8]  = {~H_FILE, ~RANK_1, ~A_FILE, ~RANK_8,
-                                                   ~(H_FILE | RANK_1), ~(A_FILE | RANK_1),
-                                                   ~(H_FILE | RANK_8), ~(A_FILE | RANK_8)};
+alignas(64) static constexpr uint64_t FENCE[8] = {
+    ~H_FILE,              // lane 0  ←  << 1   never lands on the h-file
+    ~RANK_1,              // lane 1  ↑  << 8   never lands on rank 1
+    ~A_FILE,              // lane 2  →  >> 1   never lands on the a-file
+    ~RANK_8,              // lane 3  ↓  >> 8   never lands on rank 8
+    ~(H_FILE | RANK_1),   // lane 4  ↖  << 9   never lands on the h-file or rank 1
+    ~(A_FILE | RANK_1),   // lane 5  ↗  << 7   never lands on the a-file or rank 1
+    ~(H_FILE | RANK_8),   // lane 6  ↙  >> 7   never lands on the h-file or rank 8
+    ~(A_FILE | RANK_8),   // lane 7  ↘  >> 9   never lands on the a-file or rank 8
+};
 
 // ---- Knights --------------------------------------------------------------------------------
 //
-// A knight also has 8 jumps, so the knights get a register of their own: every lane makes one
-// jump, and its fence wipes the edges that jump can never land on.
+// A knight also has 8 jumps, so the knights get a register of their own and every lane makes
+// one jump. Like the compass in board.h, look at a knight on e4 (bit 27):
 //
-//            << 17         << 15            << 17: 2 up, 1 toward a     >> 17: 2 down, 1 toward h
-//   << 10      .     .     .     << 6       << 15: 2 up, 1 toward h     >> 15: 2 down, 1 toward a
-//              .     N     .                << 10: 1 up, 2 toward a     >> 10: 1 down, 2 toward h
-//   >> 6       .     .     .     >> 10      << 6:  1 up, 2 toward h     >> 6:  1 down, 2 toward a
-//            >> 15         >> 17
+//              c        d        e        f        g
+//   rank 6     .     27 + 17     .     27 + 15     .
+//   rank 5  27 + 10     .        .        .     27 + 6
+//   rank 4     .        .       [N]       .        .
+//   rank 3  27 - 6      .        .        .     27 - 10
+//   rank 2     .     27 - 15     .     27 - 17     .
 //
-// Jumping 2 up you can never land on ranks 1-2; jumping 2 toward a, never on the g- or h-file.
+// So the 8 jumps are << 17, << 15, << 10, << 6, >> 6, >> 10, >> 15 and >> 17, and >> n is again
+// rotate 64 - n. Each jump gets a fence the same way: jumping 2 up you can never land on
+// ranks 1-2, jumping 2 toward the a-file never on the g- or h-file, and so on.
 
-//                                                       << 17  << 15  << 10  << 6   >> 6   >> 10  >> 15  >> 17
-alignas(64) static constexpr uint64_t KNIGHT_JUMP[8]  = {17,    15,    10,    6,     58,    54,    49,    47};
-alignas(64) static constexpr uint64_t KNIGHT_FENCE[8] = {~(H_FILE | RANK_1 | RANK_2), ~(A_FILE | RANK_1 | RANK_2),
-                                                         ~(H_FILE | G_FILE | RANK_1), ~(A_FILE | B_FILE | RANK_1),
-                                                         ~(H_FILE | G_FILE | RANK_8), ~(A_FILE | B_FILE | RANK_8),
-                                                         ~(H_FILE | RANK_7 | RANK_8), ~(A_FILE | RANK_7 | RANK_8)};
+//                                                       << 17  << 15  << 10   << 6   >> 6  >> 10  >> 15  >> 17
+alignas(64) static constexpr uint64_t KNIGHT_JUMP[8] = {    17,    15,    10,     6,    58,    54,    49,    47};
+
+alignas(64) static constexpr uint64_t KNIGHT_FENCE[8] = {
+    ~(H_FILE | RANK_1 | RANK_2),   // << 17   2 up,   1 toward a   never lands on the h-file or ranks 1-2
+    ~(A_FILE | RANK_1 | RANK_2),   // << 15   2 up,   1 toward h   never lands on the a-file or ranks 1-2
+    ~(H_FILE | G_FILE | RANK_1),   // << 10   1 up,   2 toward a   never lands on the g/h-files or rank 1
+    ~(A_FILE | B_FILE | RANK_1),   // << 6    1 up,   2 toward h   never lands on the a/b-files or rank 1
+    ~(H_FILE | G_FILE | RANK_8),   // >> 6    1 down, 2 toward a   never lands on the g/h-files or rank 8
+    ~(A_FILE | B_FILE | RANK_8),   // >> 10   1 down, 2 toward h   never lands on the a/b-files or rank 8
+    ~(H_FILE | RANK_7 | RANK_8),   // >> 15   2 down, 1 toward a   never lands on the h-file or ranks 7-8
+    ~(A_FILE | RANK_7 | RANK_8),   // >> 17   2 down, 1 toward h   never lands on the a-file or ranks 7-8
+};
 
 // ---- Small helpers --------------------------------------------------------------------------
+//
+// The pictures show the 8 lanes of a register, lane 0 first.
 
 // Pick up 8 numbers from memory into one register, one per lane. The CPU only computes with
-// numbers in registers.
+// numbers in registers:   load(STEP_1) = [ 1  8  63  56  9  7  57  55 ]
 static inline __m512i load(const uint64_t (&values)[8]) { return _mm512_load_si512(values); }
 
-// The same bitboard in all 8 lanes.
+// The same bitboard in all 8 lanes:   everywhere(x) = [ x  x  x  x  x  x  x  x ]
 static inline __m512i everywhere(uint64_t bb) { return _mm512_set1_epi64(bb); }
 
-// bb in the lanes whose bit is set in `lanes` (bit 0 = lane 0), `into` in the others.
+// Put bb only into the lanes whose bit is set in `lanes` (bit 0 = lane 0); the other lanes keep
+// what `into` had:   put(everywhere(s), 0b11110000, d) = [ s  s  s  s  d  d  d  d ]
 static inline __m512i put(__m512i into, __mmask8 lanes, uint64_t bb) { return _mm512_mask_set1_epi64(into, lanes, bb); }
 
-// Rotate every lane left by its own amount.
+// Rotate every lane left by its own amount:   rotate(x, STEP_1) moves lane 0 by << 1, lane 1 by
+// << 8, lane 2 by >> 1, ... each in its own direction.
 static inline __m512i rotate(__m512i bbs, const uint64_t (&amounts)[8]) { return _mm512_rolv_epi64(bbs, load(amounts)); }
 
-// a | (b & c) in one instruction. vpternlog can do any mix of AND, OR and NOT on 3 inputs; you
-// choose the mix with an 8-bit answer table, one answer for each of the 8 ways a, b, c can be:
+// a | (b & c) in one instruction. In spread it reads: beam | (road & moved beam), "keep the beam,
+// and add the moved beam wherever the road is".
+//
+// vpternlog can do any mix of AND, OR and NOT on 3 inputs; you choose the mix with an 8-bit
+// answer table, one answer for each of the 8 ways a, b, c can be:
 //
 //   a b c   a | (b & c)
 //   1 1 1   1   bit 7
@@ -172,30 +203,34 @@ static inline __m512i or_and(__m512i a, __m512i b, __m512i c) { return _mm512_te
 // ---- spread: shine a beam down every lane at once -------------------------------------------
 //
 // beam: the squares lit so far. It starts as the pieces themselves.
-// road: the squares a beam may light: the empty squares, fenced per lane.
+// road: where a beam may land. It starts as the empty squares, fenced per lane.
 //
 // Instead of stepping one square at a time (7 steps), the beam jumps 1, then 2, then 4 squares:
-// 1 + 2 + 4 = 7, the longest line on the board. A jump may only land if every square it crosses
-// is road, so after each jump the road learns to look twice as far back: road &= road moved.
+// 1 + 2 + 4 = 7, the longest line on the board. A jump may only land if every square it flies
+// over is empty too, so after each jump the road is shrunk to the squares where the next, twice
+// as long jump may land: road &= road moved.
 //
-// One lane, a rook on square 1 shining up its file, with a piece on square 6:
+// One lane, ↑: a rook on a1 shining up the a-file, with a piece on a6. In this lane one square
+// is << 8, two squares << 16 and four squares << 32:
 //
-//   square:         1  2  3  4  5  6  7  8
+//   square:        a1 a2 a3 a4 a5 a6 a7 a8
 //   pieces:         R  .  .  .  .  P  .  .
-//   road:           .  1  1  1  1  .  1  1      1 = empty: the beam may light it
+//   road:           .  1  1  1  1  .  1  1      1 = empty (a1 isn't: the rook is there)
 //
-//   jump 1:   beam |= road & (beam moved 1)
-//   beam:           1  1  .  .  .  .  .  .      square 2 lights up
-//   road &= road moved 1                        road now means "2 empty squares in a row end here"
-//   road:           .  .  1  1  1  .  .  1
+//   jump 1:   beam |= road & (beam moved 1 square)
+//   beam:           1  1  .  .  .  .  .  .      a2 lights up
 //
-//   jump 2:   beam |= road & (beam moved 2)
-//   beam:           1  1  1  1  .  .  .  .      squares 3 and 4 light up (from 1 and 2)
-//   road &= road moved 2                        road now means "4 empty squares in a row end here"
-//   road:           .  .  .  .  1  .  .  .
+//   road &= road moved 1 square
+//   road:           .  .  1  1  1  .  .  1      1 = this square and the 1 before it are empty:
+//                                               a 2-square jump may land here
+//   jump 2:   beam |= road & (beam moved 2 squares)
+//   beam:           1  1  1  1  .  .  .  .      a3 and a4 light up (from a1 and a2)
 //
-//   jump 4:   beam |= road & (beam moved 4)
-//   beam:           1  1  1  1  1  .  .  .      square 5 lights up (from 1)
+//   road &= road moved 2 squares
+//   road:           .  .  .  .  1  .  .  .      1 = this square and the 3 before it are empty:
+//                                               a 4-square jump may land here
+//   jump 4:   beam |= road & (beam moved 4 squares)
+//   beam:           1  1  1  1  1  .  .  .      a5 lights up (from a1)
 //
 // The beam stops just before P. P is not road, so nothing lands on it, and the road behind P
 // is broken, so nothing jumps over it. The road is fenced too, so junk that wraps around always
@@ -213,10 +248,11 @@ static inline __m512i spread(__m512i beam, __m512i road) {
 // spread only lights empty squares, so every beam stops just BEFORE the first piece in its way.
 // But the rook attacks that piece too. One more step moves everything one square on:
 //
-//   square:         1  2  3  4  5  6  7  8
+//   square:        a1 a2 a3 a4 a5 a6 a7 a8
+//   pieces:         R  .  .  .  .  P  .  .
 //   after spread:   1  1  1  1  1  .  .  .
-//   one step:       .  1  1  1  1  1  .  .      2-5 stay lit (each one from the square before),
-//                                               6 (the piece) is lit now, 1 (the rook) is not
+//   one step:       .  1  1  1  1  1  .  .      a2-a5 stay lit (each one from the square before),
+//                                               a6 (the piece) is lit now, a1 (the rook) is not
 //
 // This step doesn't use the road, so it fences itself.
 static inline __m512i one_step(__m512i bbs) { return rotate(bbs, STEP_1) & load(FENCE); }
@@ -267,15 +303,17 @@ uint64_t Move_Generator<us>::get_castling_moves() const {
 // Our king counts as empty (see-through). If a rook checks it along a rank, the squares behind
 // the king are attacked too, so the king can't escape by stepping away along the same line:
 //
+//     a b c d e f g h
 //   1 r . . . K . . .     the rook hits b1, c1, d1, the king, and f1, g1, h1:
-//     a b c d e f g h     stepping to f1 would still be check
+//                         stepping to f1 would still be check
 //
-// 1. rooks and queens go into the rook lanes (0-3), bishops and queens into the bishop lanes (4-7)
+// 1. rooks and queens go into the straight lanes (0-3), bishops and queens into the diagonal
+//    lanes (4-7):   [ s  s  s  s  d  d  d  d ]
 // 2. spread them along their lines through the empty squares
 // 3. drop in the king (one step in all 8 directions) and the pawns (one step in their 2 capture
-//    directions: ↖ ↗ for white, ↙ ↘ for black), so the last step moves them too
+//    directions), so the last step moves them too
 // 4. one last step for everybody
-// 5. the knights jump in their own register; then everything is OR-ed into one bitboard
+// 5. the knights jump in their own register; then all 16 lanes are OR-ed into one bitboard
 template <Color us>
 uint64_t Move_Generator<us>::get_enemy_attacks() const {
     uint64_t enemies  = board.colors[them];
@@ -287,11 +325,14 @@ uint64_t Move_Generator<us>::get_enemy_attacks() const {
     uint64_t pawns    = board.pieces[PAWN]   & enemies;
     uint64_t knights  = board.pieces[KNIGHT] & enemies;
 
-    //                           lanes: 76543210
-    constexpr __mmask8 BISHOP_LANES = 0b11110000;
-    constexpr __mmask8 PAWN_LANES   = them == WHITE ? 0b00110000 : 0b11000000;
+    //                                 lanes: 76543210
+    //                                        ↘↙↗↖↓→↑←
+    constexpr __mmask8 DIAGONAL_LANES     = 0b11110000;
+    constexpr __mmask8 WHITE_PAWN_LANES   = 0b00110000;   // white pawns capture ↖ ↗
+    constexpr __mmask8 BLACK_PAWN_LANES   = 0b11000000;   // black pawns capture ↙ ↘
+    constexpr __mmask8 PAWN_LANES = them == WHITE ? WHITE_PAWN_LANES : BLACK_PAWN_LANES;
 
-    __m512i beams = put(everywhere(straight), BISHOP_LANES, diagonal);    // 1
+    __m512i beams = put(everywhere(straight), DIAGONAL_LANES, diagonal);   // 1
     beams = spread(beams, everywhere(empty) & load(FENCE));                // 2
     beams = beams | put(everywhere(king), PAWN_LANES, king | pawns);       // 3
     beams = one_step(beams);                                               // 4

@@ -34,13 +34,15 @@ constexpr Color color_of(Piece piece) { return Color(piece >> 3); }
 // on the left and bit 0 on the right. This one, 0x000000000000FF00, holds white's pawns at the
 // start of the game:
 //
-//   bit 63                                                                             bit 0
-//     ↓                                                                                    ↓
+//   bit 63                                                              bit 0
+//     ↓                                                                     ↓
 //     00000000 00000000 00000000 00000000 00000000 00000000 11111111 00000000
 //     \rank 8/ \rank 7/ \rank 6/ \rank 5/ \rank 4/ \rank 3/ \rank 2/ \rank 1/
+//     a......h a......h a......h a......h a......h a......h a......h a......h
 //
-// Cut the row into 8 pieces of 8 bits and stack them, rank 8 on top: that's the board.
-// The pawns are the 1s on rank 2:
+// Every group of 8 bits is one rank, and inside a group the left bit is the a-file and the
+// right bit the h-file. Cut the row into its 8 groups and stack them, rank 8 on top: that's
+// the board, with the columns reading a b c ... h. The pawns are the 1s on rank 2:
 //
 //            a b c d e f g h
 //   rank 8   0 0 0 0 0 0 0 0      bits 63 .. 56
@@ -64,7 +66,8 @@ constexpr Color color_of(Piece piece) { return Color(piece >> 3); }
 //   rank 2  15 14 13 12 11 10  9  8
 //   rank 1   7  6  5  4  3  2  1  0
 //
-// square = rank * 8 + file, counting ranks from 0 and files from h (h = 0, a = 7).
+// square = (rank - 1) * 8 + file, with files counted from h (h = 0, g = 1, ... a = 7):
+//   e4 = (4 - 1) * 8 + 3 = 27
 //
 // ---- The shifting compass -------------------------------------------------------------------
 //
