@@ -70,21 +70,22 @@ static inline uint64_t bishop_attacks(Square square, uint64_t blockers) {
 // Eight directions at once
 // =============================================================================================
 //
-// An AVX-512 register (__m512i) is 512 bits: room for 8 bitboards side by side. Each one is a
-// lane, and every lane gets its own direction from the compass in board.h:
+// An AVX-512 register (__m512i) is 512 bits: room for 8 bitboards side by side. Each of the 8
+// gets its own direction from the compass in board.h:
 //
-//   lane:   0      1      2      3      4      5      6      7
-//   move:  << 1   << 8   >> 1   >> 8   << 9   << 7   >> 7   >> 9
-//           ←      ↑      →      ↓      ↖      ↗      ↙      ↘
-//          \______ straight lines ___/ \____ diagonal lines ____/
+//   direction:  0      1      2      3      4      5      6      7
+//   move:      << 1   << 8   >> 1   >> 8   << 9   << 7   >> 7   >> 9
+//               ←      ↑      →      ↓      ↖      ↗      ↙      ↘
+//              \______ straight lines ___/ \____ diagonal lines ____/
 //
 // One instruction then works on all 8 directions at the same time.
 //
 // ---- Moving: STEP_1, STEP_2, STEP_4 ---------------------------------------------------------
 //
-// The CPU can rotate every lane left by its own amount in one instruction (vprolvq), but it
-// has no shift that goes left in some lanes and right in others. A rotation is a shift where
-// the bits that fall off one end come back in at the other, as if the 64 bits were a ring:
+// The CPU can rotate each of the 8 bitboards left by its own amount in one instruction
+// (vprolvq), but it has no shift that goes left in some directions and right in others. A
+// rotation is a shift where the bits that fall off one end come back in at the other, as if
+// the 64 bits were a ring:
 //
 //   x << 8          the 8 bits that fall off the top are gone
 //   rotate left 8   the 8 bits that fall off the top come back in at the bottom
@@ -93,7 +94,7 @@ static inline uint64_t bishop_attacks(Square square, uint64_t blockers) {
 //
 //   >> 1 = rotate 64 - 1 = 63      >> 8 = rotate 56      >> 7 = rotate 57      >> 9 = rotate 55
 //
-// STEP_1 moves every lane one square, STEP_2 two squares and STEP_4 four squares.
+// STEP_1 moves every direction one square, STEP_2 two squares and STEP_4 four squares.
 // Some numbers appear twice in STEP_4 because two directions land on the same rotation:
 // 32 is half the ring, so << 32 and >> 32 are both rotate 32; >> 28 is rotate 36, the same as
 // << 36; and >> 36 is rotate 28, the same as << 28.
@@ -121,23 +122,23 @@ alignas(64) static constexpr uint64_t STEP_4[8] = {   4,  32,  60,  32,  36,  28
 // But moving toward the a-file you can never honestly land on the h-file: you would have come
 // from beyond the board. So whatever is on the h-file after a << 1 is junk, and we wipe the
 // whole h-file. Wrapped bits land there too (a8 = bit 63 rotates to bit 0 = h1), so one fence
-// catches both kinds of junk. Every lane wipes the edge behind its direction and keeps the rest:
+// catches both kinds of junk. Every direction wipes the edge behind it and keeps the rest:
 
 alignas(64) static constexpr uint64_t FENCE[8] = {
-    ~H_FILE,              // lane 0  ←  << 1   never lands on the h-file
-    ~RANK_1,              // lane 1  ↑  << 8   never lands on rank 1
-    ~A_FILE,              // lane 2  →  >> 1   never lands on the a-file
-    ~RANK_8,              // lane 3  ↓  >> 8   never lands on rank 8
-    ~(H_FILE | RANK_1),   // lane 4  ↖  << 9   never lands on the h-file or rank 1
-    ~(A_FILE | RANK_1),   // lane 5  ↗  << 7   never lands on the a-file or rank 1
-    ~(H_FILE | RANK_8),   // lane 6  ↙  >> 7   never lands on the h-file or rank 8
-    ~(A_FILE | RANK_8),   // lane 7  ↘  >> 9   never lands on the a-file or rank 8
+    ~H_FILE,              // direction 0  ←  << 1   never lands on the h-file
+    ~RANK_1,              // direction 1  ↑  << 8   never lands on rank 1
+    ~A_FILE,              // direction 2  →  >> 1   never lands on the a-file
+    ~RANK_8,              // direction 3  ↓  >> 8   never lands on rank 8
+    ~(H_FILE | RANK_1),   // direction 4  ↖  << 9   never lands on the h-file or rank 1
+    ~(A_FILE | RANK_1),   // direction 5  ↗  << 7   never lands on the a-file or rank 1
+    ~(H_FILE | RANK_8),   // direction 6  ↙  >> 7   never lands on the h-file or rank 8
+    ~(A_FILE | RANK_8),   // direction 7  ↘  >> 9   never lands on the a-file or rank 8
 };
 
 // ---- Knights --------------------------------------------------------------------------------
 //
-// A knight also has 8 jumps, so the knights get a register of their own and every lane makes
-// one jump. Like the compass in board.h, look at a knight on e4 (bit 27):
+// A knight also has 8 jumps, so the knights get a register of their own, and each of its 8
+// bitboards makes one jump. Like the compass in board.h, look at a knight on e4 (bit 27):
 //
 //              c        d        e        f        g
 //   rank 6     .     27 + 17     .     27 + 15     .
@@ -166,25 +167,26 @@ alignas(64) static constexpr uint64_t KNIGHT_FENCE[8] = {
 
 // ---- Small helpers --------------------------------------------------------------------------
 //
-// The pictures show the 8 lanes of a register, lane 0 first.
+// The pictures show the 8 bitboards of a register, direction 0 first.
 
-// Pick up 8 numbers from memory into one register, one per lane. The CPU only computes with
+// Pick up 8 numbers from memory into one register, one per direction. The CPU only computes with
 // numbers in registers:   load(STEP_1) = [ 1  8  63  56  9  7  57  55 ]
 static inline __m512i load(const uint64_t (&values)[8]) { return _mm512_load_si512(values); }
 
-// The same bitboard in all 8 lanes:   everywhere(x) = [ x  x  x  x  x  x  x  x ]
-static inline __m512i everywhere(uint64_t bb) { return _mm512_set1_epi64(bb); }
+// The same bitboard in all 8 directions:   all_directions(x) = [ x  x  x  x  x  x  x  x ]
+static inline __m512i all_directions(uint64_t bb) { return _mm512_set1_epi64(bb); }
 
-// Put bb only into the lanes whose bit is set in `lanes` (bit 0 = lane 0); the other lanes keep
-// what `into` had:   put(everywhere(s), 0b11110000, d) = [ s  s  s  s  d  d  d  d ]
-static inline __m512i put(__m512i into, __mmask8 lanes, uint64_t bb) { return _mm512_mask_set1_epi64(into, lanes, bb); }
+// Replace the bitboard with bb in the directions whose bit is set in `directions` (bit 0 =
+// direction 0); the others keep what `into` had:
+//   replace(all_directions(s), 0b11110000, d) = [ s  s  s  s  d  d  d  d ]
+static inline __m512i replace(__m512i into, __mmask8 directions, uint64_t bb) { return _mm512_mask_set1_epi64(into, directions, bb); }
 
-// Rotate every lane left by its own amount:   rotate(x, STEP_1) moves lane 0 by << 1, lane 1 by
-// << 8, lane 2 by >> 1, ... each in its own direction.
+// Rotate each direction left by its own amount:   rotate(x, STEP_1) moves direction 0 by << 1,
+// direction 1 by << 8, direction 2 by >> 1, ... each its own way.
 static inline __m512i rotate(__m512i bbs, const uint64_t (&amounts)[8]) { return _mm512_rolv_epi64(bbs, load(amounts)); }
 
-// a | (b & c) in one instruction. In spread it reads: beam | (road & moved beam), "keep the beam,
-// and add the moved beam wherever the road is".
+// a | (b & c) in one instruction. In slide it reads: rays | (passable & moved rays), "keep the
+// rays, and add the moved rays wherever it is passable".
 //
 // vpternlog can do any mix of AND, OR and NOT on 3 inputs; you choose the mix with an 8-bit
 // answer table, one answer for each of the 8 ways a, b, c can be:
@@ -200,62 +202,63 @@ static inline __m512i rotate(__m512i bbs, const uint64_t (&amounts)[8]) { return
 //   0 0 0   0   bit 0        read top to bottom: 1111 1000 = 0xF8
 static inline __m512i or_and(__m512i a, __m512i b, __m512i c) { return _mm512_ternarylogic_epi64(a, b, c, 0xF8); }
 
-// ---- spread: shine a beam down every lane at once -------------------------------------------
+// ---- slide: move the rays along every direction at once -------------------------------------
 //
-// beam: the squares lit so far. It starts as the pieces themselves.
-// road: where a beam may land. It starts as the empty squares, fenced per lane.
+// rays:     the squares reached so far. They start as the pieces themselves.
+// passable: where a ray may land. It starts as the empty squares, fenced per direction.
 //
-// Instead of stepping one square at a time (7 steps), the beam jumps 1, then 2, then 4 squares:
+// Instead of stepping one square at a time (7 steps), the rays jump 1, then 2, then 4 squares:
 // 1 + 2 + 4 = 7, the longest line on the board. A jump may only land if every square it flies
-// over is empty too, so after each jump the road is shrunk to the squares where the next, twice
-// as long jump may land: road &= road moved.
+// over is passable too, so after each jump passable is shrunk to the squares where the next,
+// twice as long jump may land: passable &= passable moved.
 //
-// One lane, ↑: a rook on a1 shining up the a-file, with a piece on a6. In this lane one square
-// is << 8, two squares << 16 and four squares << 32:
+// One direction, ↑: a rook on a1 sliding up the a-file, with a piece on a6. In this direction
+// one square is << 8, two squares << 16 and four squares << 32:
 //
 //   square:        a1 a2 a3 a4 a5 a6 a7 a8
 //   pieces:         R  .  .  .  .  P  .  .
-//   road:           .  1  1  1  1  .  1  1      1 = empty (a1 isn't: the rook is there)
+//   passable:       .  1  1  1  1  .  1  1      1 = empty (a1 isn't: the rook is there)
 //
-//   jump 1:   beam |= road & (beam moved 1 square)
-//   beam:           1  1  .  .  .  .  .  .      a2 lights up
+//   jump 1:   rays |= passable & (rays moved 1 square)
+//   rays:           1  1  .  .  .  .  .  .      a2 is reached
 //
-//   road &= road moved 1 square
-//   road:           .  .  1  1  1  .  .  1      1 = this square and the 1 before it are empty:
+//   passable &= passable moved 1 square
+//   passable:       .  .  1  1  1  .  .  1      1 = this square and the 1 before it are empty:
 //                                               a 2-square jump may land here
-//   jump 2:   beam |= road & (beam moved 2 squares)
-//   beam:           1  1  1  1  .  .  .  .      a3 and a4 light up (from a1 and a2)
+//   jump 2:   rays |= passable & (rays moved 2 squares)
+//   rays:           1  1  1  1  .  .  .  .      a3 and a4 are reached (from a1 and a2)
 //
-//   road &= road moved 2 squares
-//   road:           .  .  .  .  1  .  .  .      1 = this square and the 3 before it are empty:
+//   passable &= passable moved 2 squares
+//   passable:       .  .  .  .  1  .  .  .      1 = this square and the 3 before it are empty:
 //                                               a 4-square jump may land here
-//   jump 4:   beam |= road & (beam moved 4 squares)
-//   beam:           1  1  1  1  1  .  .  .      a5 lights up (from a1)
+//   jump 4:   rays |= passable & (rays moved 4 squares)
+//   rays:           1  1  1  1  1  .  .  .      a5 is reached (from a1)
 //
-// The beam stops just before P. P is not road, so nothing lands on it, and the road behind P
-// is broken, so nothing jumps over it. The road is fenced too, so junk that wraps around always
-// lands where the road is 0 and is thrown away.
-static inline __m512i spread(__m512i beam, __m512i road) {
-    beam = or_and(beam, road, rotate(beam, STEP_1));
-    road = road & rotate(road, STEP_1);
-    beam = or_and(beam, road, rotate(beam, STEP_2));
-    road = road & rotate(road, STEP_2);
-    return or_and(beam, road, rotate(beam, STEP_4));
+// The rays stop just before P. P is not passable, so nothing lands on it, and passable is
+// broken behind P, so nothing jumps over it. passable is fenced too, so junk that wraps around
+// always lands where passable is 0 and is thrown away.
+static inline __m512i slide(__m512i rays, __m512i passable) {
+    rays     = or_and(rays, passable, rotate(rays, STEP_1));
+    passable = passable & rotate(passable, STEP_1);
+    rays     = or_and(rays, passable, rotate(rays, STEP_2));
+    passable = passable & rotate(passable, STEP_2);
+    return or_and(rays, passable, rotate(rays, STEP_4));
 }
 
-// ---- one_step: the last square --------------------------------------------------------------
+// ---- step: the last square ------------------------------------------------------------------
 //
-// spread only lights empty squares, so every beam stops just BEFORE the first piece in its way.
-// But the rook attacks that piece too. One more step moves everything one square on:
+// slide only lands on passable squares, so every ray stops just BEFORE the first piece in its
+// way. But the rook attacks that piece too. One more step moves everything one square on:
 //
 //   square:        a1 a2 a3 a4 a5 a6 a7 a8
 //   pieces:         R  .  .  .  .  P  .  .
-//   after spread:   1  1  1  1  1  .  .  .
-//   one step:       .  1  1  1  1  1  .  .      a2-a5 stay lit (each one from the square before),
-//                                               a6 (the piece) is lit now, a1 (the rook) is not
+//   after slide:    1  1  1  1  1  .  .  .
+//   step:           .  1  1  1  1  1  .  .      a2-a5 are still reached (each from the square
+//                                               before), a6 (the piece) is reached now, a1 (the
+//                                               rook) is not
 //
-// This step doesn't use the road, so it fences itself.
-static inline __m512i one_step(__m512i bbs) { return rotate(bbs, STEP_1) & load(FENCE); }
+// This step doesn't use passable, so it fences itself.
+static inline __m512i step(__m512i bbs) { return rotate(bbs, STEP_1) & load(FENCE); }
 
 // =============================================================================================
 
@@ -307,13 +310,13 @@ uint64_t Move_Generator<us>::get_castling_moves() const {
 //   1 r . . . K . . .     the rook hits b1, c1, d1, the king, and f1, g1, h1:
 //                         stepping to f1 would still be check
 //
-// 1. rooks and queens go into the straight lanes (0-3), bishops and queens into the diagonal
-//    lanes (4-7):   [ s  s  s  s  d  d  d  d ]
-// 2. spread them along their lines through the empty squares
-// 3. drop in the king (one step in all 8 directions) and the pawns (one step in their 2 capture
+// 1. rooks and queens go into the straight directions (0-3), bishops and queens into the
+//    diagonal directions (4-7):   [ s  s  s  s  d  d  d  d ]
+// 2. slide them along their lines through the empty squares
+// 3. add the king (one step in all 8 directions) and the pawns (one step in their 2 capture
 //    directions), so the last step moves them too
 // 4. one last step for everybody
-// 5. the knights jump in their own register; then all 16 lanes are OR-ed into one bitboard
+// 5. the knights jump in their own register; then all 16 bitboards are OR-ed into one
 template <Color us>
 uint64_t Move_Generator<us>::get_enemy_attacks() const {
     uint64_t enemies  = board.colors[them];
@@ -325,19 +328,19 @@ uint64_t Move_Generator<us>::get_enemy_attacks() const {
     uint64_t pawns    = board.pieces[PAWN]   & enemies;
     uint64_t knights  = board.pieces[KNIGHT] & enemies;
 
-    //                                 lanes: 76543210
-    //                                        ↘↙↗↖↓→↑←
-    constexpr __mmask8 DIAGONAL_LANES     = 0b11110000;
-    constexpr __mmask8 WHITE_PAWN_LANES   = 0b00110000;   // white pawns capture ↖ ↗
-    constexpr __mmask8 BLACK_PAWN_LANES   = 0b11000000;   // black pawns capture ↙ ↘
-    constexpr __mmask8 PAWN_LANES = them == WHITE ? WHITE_PAWN_LANES : BLACK_PAWN_LANES;
+    //                                 directions: 76543210
+    //                                             ↘↙↗↖↓→↑←
+    constexpr __mmask8 DIAGONALS           =     0b11110000;
+    constexpr __mmask8 WHITE_PAWN_CAPTURES =     0b00110000;   // white pawns capture ↖ ↗
+    constexpr __mmask8 BLACK_PAWN_CAPTURES =     0b11000000;   // black pawns capture ↙ ↘
+    constexpr __mmask8 PAWN_CAPTURES = them == WHITE ? WHITE_PAWN_CAPTURES : BLACK_PAWN_CAPTURES;
 
-    __m512i beams = put(everywhere(straight), DIAGONAL_LANES, diagonal);   // 1
-    beams = spread(beams, everywhere(empty) & load(FENCE));                // 2
-    beams = beams | put(everywhere(king), PAWN_LANES, king | pawns);       // 3
-    beams = one_step(beams);                                               // 4
-    __m512i jumps = rotate(everywhere(knights), KNIGHT_JUMP) & load(KNIGHT_FENCE);
-    return _mm512_reduce_or_epi64(beams | jumps);                          // 5
+    __m512i rays = replace(all_directions(straight), DIAGONALS, diagonal);      // 1
+    rays = slide(rays, all_directions(empty) & load(FENCE));                    // 2
+    rays = rays | replace(all_directions(king), PAWN_CAPTURES, king | pawns);   // 3
+    rays = step(rays);                                                          // 4
+    __m512i jumps = rotate(all_directions(knights), KNIGHT_JUMP) & load(KNIGHT_FENCE);
+    return _mm512_reduce_or_epi64(rays | jumps);                                // 5
 }
 
 template class Move_Generator<WHITE>;
