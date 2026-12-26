@@ -49,5 +49,17 @@ uint64_t Move_Generator<us>::get_castling_moves() const {
     return empty & (empty >> 1) & ((empty << 1) | G_SQUARES) & board.castling_rights & back_rank<us>();
 }
 
+template <Color us>
+bool Move_Generator<us>::is_attacked(Square square, uint64_t blockers) const {
+    uint64_t enemies        = board.colors[them];
+    uint64_t rooks_queens   = (board.pieces[ROOK]   | board.pieces[QUEEN]) & enemies;
+    uint64_t bishops_queens = (board.pieces[BISHOP] | board.pieces[QUEEN]) & enemies;
+    return ((pawn_attacks[us][square]   & board.pieces[PAWN]   & enemies) |
+            (knight_attacks[square]     & board.pieces[KNIGHT] & enemies) |
+            (king_attacks[square]       & board.pieces[KING]   & enemies) |
+            (rook_attacks(square, blockers)   & rooks_queens) |
+            (bishop_attacks(square, blockers) & bishops_queens)) != 0;
+}
+
 template class Move_Generator<WHITE>;
 template class Move_Generator<BLACK>;
