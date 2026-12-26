@@ -27,6 +27,77 @@ enum Piece : uint8_t {
 constexpr Piece_Type type_of(Piece piece) { return Piece_Type(piece & 7); }
 constexpr Color color_of(Piece piece) { return Color(piece >> 3); }
 
+// ---- The board layout -----------------------------------------------------------------------
+//
+// A bitboard is one 64-bit number. A chess board has 64 squares, so every bit can stand for one
+// square: 1 = "something is here", 0 = "nothing". Here is a bitboard written out flat, bit 63
+// on the left and bit 0 on the right. This one, 0x000000000000FF00, holds white's pawns at the
+// start of the game:
+//
+//   bit 63                                                                             bit 0
+//     ↓                                                                                    ↓
+//     00000000 00000000 00000000 00000000 00000000 00000000 11111111 00000000
+//     \rank 8/ \rank 7/ \rank 6/ \rank 5/ \rank 4/ \rank 3/ \rank 2/ \rank 1/
+//
+// Cut the row into 8 pieces of 8 bits and stack them, rank 8 on top: that's the board.
+// The pawns are the 1s on rank 2:
+//
+//            a b c d e f g h
+//   rank 8   0 0 0 0 0 0 0 0      bits 63 .. 56
+//   rank 7   0 0 0 0 0 0 0 0      bits 55 .. 48
+//   rank 6   0 0 0 0 0 0 0 0      bits 47 .. 40
+//   rank 5   0 0 0 0 0 0 0 0      bits 39 .. 32
+//   rank 4   0 0 0 0 0 0 0 0      bits 31 .. 24
+//   rank 3   0 0 0 0 0 0 0 0      bits 23 .. 16
+//   rank 2   1 1 1 1 1 1 1 1      bits 15 .. 8
+//   rank 1   0 0 0 0 0 0 0 0      bits  7 .. 0
+//
+// Every square's bit number. h1 is bit 0 and a8 is bit 63, so a rank counts up from h to a:
+//
+//            a  b  c  d  e  f  g  h
+//   rank 8  63 62 61 60 59 58 57 56
+//   rank 7  55 54 53 52 51 50 49 48
+//   rank 6  47 46 45 44 43 42 41 40
+//   rank 5  39 38 37 36 35 34 33 32
+//   rank 4  31 30 29 28 27 26 25 24
+//   rank 3  23 22 21 20 19 18 17 16
+//   rank 2  15 14 13 12 11 10  9  8
+//   rank 1   7  6  5  4  3  2  1  0
+//
+// square = rank * 8 + file, counting ranks from 0 and files from h (h = 0, a = 7).
+//
+// ---- The shifting compass -------------------------------------------------------------------
+//
+// Look at e4 (bit 27) and its 8 neighbours. Every neighbour is 27 plus or minus a fixed number:
+//
+//              d          e          f
+//   rank 5    36         35         34
+//           27 + 9     27 + 8     27 + 7
+//
+//   rank 4    28        [27]        26
+//           27 + 1                27 - 1
+//
+//   rank 3    20         19         18
+//           27 - 7     27 - 8     27 - 9
+//
+// One rank up is + 8, one rank down is - 8, one file toward a is + 1 and one file toward h is
+// - 1. The diagonals add two of them up: up and toward a is 8 + 1 = 9.
+//
+// << n moves every 1 in the number from bit i to bit i + n, and >> n moves it to bit i - n.
+// So one shift moves every piece on a bitboard one square in the same direction:
+//
+//                 << 9        << 8        << 7
+//                    ↖          ↑          ↗
+//
+//          << 1  ←           square           →  >> 1
+//
+//                    ↙          ↓          ↘
+//                 >> 7        >> 8        >> 9
+//
+// Up and down fall off the board by themselves: << 8 from rank 8 is gone. Sideways does not:
+// << 1 from a4 (bit 31) lands on bit 32, which is h5, one rank up on the other side. So wipe
+// the edge you would cross before shifting sideways (bb & ~A_FILE before << 1), or the one
+// you would land on after it.
 enum Square : uint8_t {
     H1, G1, F1, E1, D1, C1, B1, A1,
     H2, G2, F2, E2, D2, C2, B2, A2,

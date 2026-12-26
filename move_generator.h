@@ -4,10 +4,14 @@
 
 constexpr uint64_t G_SQUARES = bit(G1) | bit(G8);
 constexpr uint64_t A_FILE    = 0x8080808080808080ULL;
+constexpr uint64_t B_FILE    = 0x4040404040404040ULL;
+constexpr uint64_t G_FILE    = 0x0202020202020202ULL;
 constexpr uint64_t H_FILE    = 0x0101010101010101ULL;
 constexpr uint64_t RANK_1    = 0x00000000000000FFULL;
+constexpr uint64_t RANK_2    = 0x000000000000FF00ULL;
 constexpr uint64_t RANK_3    = 0x0000000000FF0000ULL;
 constexpr uint64_t RANK_6    = 0x0000FF0000000000ULL;
+constexpr uint64_t RANK_7    = 0x00FF000000000000ULL;
 constexpr uint64_t RANK_8    = 0xFF00000000000000ULL;
 
 struct Pawn_Moves {
@@ -58,6 +62,7 @@ public:
     uint64_t get_knight_moves(Square square) const;
     uint64_t get_king_moves(Square square) const;
     uint64_t get_castling_moves() const;
+    uint64_t get_enemy_attacks() const;
 
     const Board &board;
 
