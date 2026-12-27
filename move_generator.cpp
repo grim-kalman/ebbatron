@@ -167,19 +167,58 @@ alignas(64) static constexpr uint64_t KNIGHT_FENCE[8] = {
 
 // ---- Small helpers --------------------------------------------------------------------------
 //
-// The pictures show the 8 bitboards of a register, direction 0 first.
+// The pictures show the 8 bitboards of a register, direction 0 first:
+//
+//   direction:  0←  1↑  2→  3↓  4↖  5↗  6↙  7↘
+//
+// Each helper is one or two CPU instructions with a long name. The names are built from parts,
+// like LEGO:
+//
+//   _mm512_mask_set1_epi64
+//    │      │    │    └─ the register is cut into 64-bit pieces: our 8 bitboards
+//    │      │    └────── what to do: set every chosen bitboard to the same 1 value
+//    │      └─────────── only in the chosen directions; the others keep what they had
+//    │                   (maskz instead: the others become empty, z = zero)
+//    └────────────────── works on the whole 512-bit register
+//
+// static inline means there is no real function call: the compiler pastes the instruction in
+// wherever the helper is used. A helper costs nothing; it only gives the instruction a name.
 
 // Pick up 8 numbers from memory into one register, one per direction. The CPU only computes with
 // numbers in registers:   load(STEP_1) = [ 1  8  63  56  9  7  57  55 ]
 static inline __m512i load(const uint64_t (&values)[8]) { return _mm512_load_si512(values); }
 
-// The same bitboard in all 8 directions:   all_directions(x) = [ x  x  x  x  x  x  x  x ]
-static inline __m512i all_directions(uint64_t bb) { return _mm512_set1_epi64(bb); }
+// Some directions at once, as 8 switches: one bit per direction, 1 = chosen. Bit 0 is
+// direction 0, so like every number the switches are read right to left:
+//
+//                              directions: 76543210
+//                                          ↘↙↗↖↓→↑←
+static constexpr __mmask8 DIAGONALS =     0b11110000;   // directions 4-7: ↖ ↗ ↙ ↘
 
-// Replace the bitboard with bb in the directions whose bit is set in `directions` (bit 0 =
-// direction 0); the others keep what `into` had:
-//   replace(all_directions(s), 0b11110000, d) = [ s  s  s  s  d  d  d  d ]
-static inline __m512i replace(__m512i into, __mmask8 directions, uint64_t bb) { return _mm512_mask_set1_epi64(into, directions, bb); }
+// The same bitboard in all 8 directions. One instruction (vpbroadcastq) copies one 64-bit
+// number 8 times:
+//
+//   broadcast(d6) = [ d6  d6  d6  d6  d6  d6  d6  d6 ]
+//
+// The same as tray[0] = bb; tray[1] = bb; ... tray[7] = bb; but in one go.
+static inline __m512i broadcast(uint64_t bb) { return _mm512_set1_epi64(bb); }
+
+// The same bitboard, but only in the chosen directions; the others are empty. It is the same
+// instruction as broadcast, with 8 switches that pick where the copies go:
+//
+//   switches (0b11000000):          0   0   0   0   0   0   1   1
+//   broadcast_to(0b11000000, g5) = [ .   .   .   .   .   .   g5  g5 ]
+static inline __m512i broadcast_to(__mmask8 directions, uint64_t bb) { return _mm512_maskz_set1_epi64(directions, bb); }
+
+// The sliders, each in the directions it slides in: rooks and queens move straight, bishops and
+// queens diagonally. Copy the straight ones into all 8 directions, then overwrite the diagonal
+// directions (4-7) with the diagonal ones:
+//
+//   broadcast(s):                  [ s  s  s  s  s  s  s  s ]
+//   overwrite DIAGONALS with d:    [ s  s  s  s  d  d  d  d ]   = sliders(s, d)
+static inline __m512i sliders(uint64_t straight, uint64_t diagonal) {
+    return _mm512_mask_set1_epi64(broadcast(straight), DIAGONALS, diagonal);
+}
 
 // Rotate each direction left by its own amount:   rotate(x, STEP_1) moves direction 0 by << 1,
 // direction 1 by << 8, direction 2 by >> 1, ... each its own way.
@@ -205,7 +244,24 @@ static inline __m512i or_and(__m512i a, __m512i b, __m512i c) { return _mm512_te
 // ---- slide: move the rays along every direction at once -------------------------------------
 //
 // rays:     the squares reached so far. They start as the pieces themselves.
-// passable: where a ray may land. It starts as the empty squares, fenced per direction.
+// blockers: the pieces that stop a ray.
+// passable: where a ray may land: every square that is not a blocker, fenced per direction.
+//
+// passable is worked out first, in one instruction (vpandnq, "AND NOT"):
+//
+//   passable = NOT a blocker  AND  inside this direction's fence
+//
+// For direction ↓ with blockers on b6, d6, g5 and h8 (the fence of ↓ wipes rank 8):
+//
+//     abcdefgh
+//   8 ........     the fence
+//   7 11111111
+//   6 1.1.1111     b6 and d6 block
+//   5 111111.1     g5 blocks
+//   4 11111111
+//   3 11111111
+//   2 11111111
+//   1 11111111
 //
 // Instead of stepping one square at a time (7 steps), the rays jump 1, then 2, then 4 squares:
 // 1 + 2 + 4 = 7, the longest line on the board. A jump may only land if every square it flies
@@ -217,19 +273,19 @@ static inline __m512i or_and(__m512i a, __m512i b, __m512i c) { return _mm512_te
 //
 //   square:        a1 a2 a3 a4 a5 a6 a7 a8
 //   pieces:         R  .  .  .  .  P  .  .
-//   passable:       .  1  1  1  1  .  1  1      1 = empty (a1 isn't: the rook is there)
+//   passable:       .  1  1  1  1  .  1  1      1 = no blocker (a1 isn't: the rook is there)
 //
 //   jump 1:   rays |= passable & (rays moved 1 square)
 //   rays:           1  1  .  .  .  .  .  .      a2 is reached
 //
 //   passable &= passable moved 1 square
-//   passable:       .  .  1  1  1  .  .  1      1 = this square and the 1 before it are empty:
+//   passable:       .  .  1  1  1  .  .  1      1 = this square and the 1 before it are passable:
 //                                               a 2-square jump may land here
 //   jump 2:   rays |= passable & (rays moved 2 squares)
 //   rays:           1  1  1  1  .  .  .  .      a3 and a4 are reached (from a1 and a2)
 //
 //   passable &= passable moved 2 squares
-//   passable:       .  .  .  .  1  .  .  .      1 = this square and the 3 before it are empty:
+//   passable:       .  .  .  .  1  .  .  .      1 = this square and the 3 before it are passable:
 //                                               a 4-square jump may land here
 //   jump 4:   rays |= passable & (rays moved 4 squares)
 //   rays:           1  1  1  1  1  .  .  .      a5 is reached (from a1)
@@ -237,7 +293,8 @@ static inline __m512i or_and(__m512i a, __m512i b, __m512i c) { return _mm512_te
 // The rays stop just before P. P is not passable, so nothing lands on it, and passable is
 // broken behind P, so nothing jumps over it. passable is fenced too, so junk that wraps around
 // always lands where passable is 0 and is thrown away.
-static inline __m512i slide(__m512i rays, __m512i passable) {
+static inline __m512i slide(__m512i rays, uint64_t blockers) {
+    __m512i passable = _mm512_andnot_si512(broadcast(blockers), load(FENCE));   // not a blocker, and inside the fence
     rays     = or_and(rays, passable, rotate(rays, STEP_1));
     passable = passable & rotate(passable, STEP_1);
     rays     = or_and(rays, passable, rotate(rays, STEP_2));
@@ -259,6 +316,29 @@ static inline __m512i slide(__m512i rays, __m512i passable) {
 //
 // This step doesn't use passable, so it fences itself.
 static inline __m512i step(__m512i bbs) { return rotate(bbs, STEP_1) & load(FENCE); }
+
+// ---- knight_jumps: all 8 knight jumps at once ------------------------------------------------
+//
+// Put every knight in all 8 directions, let each direction make its own jump (KNIGHT_JUMP), and
+// wipe the jumps that left the board (KNIGHT_FENCE). A knight on g1:
+//
+//   jump:     << 17   << 15   << 10   << 6    >> 6    >> 10   >> 15   >> 17
+//   lands:    f3      h3      e2      a1      e8      a7      f7      h7
+//   real?     yes     yes     yes     no, it wrapped around: the fence wipes it
+//
+// What is left, f3, h3 and e2, is exactly where a knight on g1 can jump.
+static inline __m512i knight_jumps(uint64_t knights) { return rotate(broadcast(knights), KNIGHT_JUMP) & load(KNIGHT_FENCE); }
+
+// ---- combine: 8 bitboards into one ----------------------------------------------------------
+//
+// OR the 8 bitboards together into one normal bitboard. The CPU folds the register in half
+// 3 times, like a sheet of paper:
+//
+//   8 bitboards:   0     1     2     3     4     5     6     7
+//   fold 1:        0|4   1|5   2|6   3|7                            the upper half onto the lower
+//   fold 2:        0|4|2|6     1|5|3|7
+//   fold 3:        all 8 together, then out of the register as a normal number
+static inline uint64_t combine(__m512i bbs) { return _mm512_reduce_or_epi64(bbs); }
 
 // =============================================================================================
 
@@ -303,25 +383,63 @@ uint64_t Move_Generator<us>::get_castling_moves() const {
 
 // Every square an enemy piece attacks: our king may not step onto any of them.
 //
-// Our king counts as empty (see-through). If a rook checks it along a rank, the squares behind
+// Our king doesn't block (see-through). If a rook checks it along a rank, the squares behind
 // the king are attacked too, so the king can't escape by stepping away along the same line:
 //
 //     a b c d e f g h
 //   1 r . . . K . . .     the rook hits b1, c1, d1, the king, and f1, g1, h1:
 //                         stepping to f1 would still be check
 //
-// 1. rooks and queens go into the straight directions (0-3), bishops and queens into the
-//    diagonal directions (4-7):   [ s  s  s  s  d  d  d  d ]
-// 2. slide them along their lines through the empty squares
-// 3. add the king (one step in all 8 directions) and the pawns (one step in their 2 capture
-//    directions), so the last step moves them too
-// 4. one last step for everybody
+// 1. sliders: rooks and queens into the straight directions (0-3), bishops and queens into the
+//    diagonal directions (4-7)
+// 2. slide them along their lines until they hit a blocker: any piece except our king
+// 3. add the king (all 8 directions) and the pawns (only their 2 capture directions). They join
+//    only now, after the slide, because they may move just 1 square
+// 4. one last step for everybody: the sliders reach the blocker they stopped in front of, and
+//    the king and the pawns make their single step
 // 5. the knights jump in their own register; then all 16 bitboards are OR-ed into one
+//
+// An example. We are white, the enemy is black:
+//
+//     a b c d e f g h
+//   8 . . . . . . . k        enemy: k h8, r d6, p g5
+//   7 . . . . . . . .        ours:  K d2, P b6
+//   6 . P . r . . . .
+//   5 . . . . . . p .        blockers: b6 d6 g5 h8 (not d2: our king)
+//   4 . . . . . . . .
+//   3 . . . . . . . .
+//   2 . . . K . . . .
+//   1 . . . . . . . .
+//
+//   direction   1 sliders   2 slide              3 + king, pawn   4 step
+//   0 ←         d6          d6 c6                + h8             c6 b6 g8
+//   1 ↑         d6          d6 d7 d8             + h8             d7 d8
+//   2 →         d6          d6 e6 f6 g6 h6       + h8             e6 f6 g6 h6
+//   3 ↓         d6          d6 d5 d4 d3 d2 d1    + h8             d5 d4 d3 d2 d1 h7
+//   4 ↖         .           .                    + h8             .
+//   5 ↗         .           .                    + h8             .
+//   6 ↙         .           .                    + h8 g5          g7 f4
+//   7 ↘         .           .                    + h8 g5          h4
+//
+//   2: ← stops in front of our pawn b6; ↓ slides right through our king d2
+//   3: the black pawn g5 goes only into ↙ and ↘, its capture directions
+//   4: ← now reaches b6 itself; h8 fell off the board in ↑ → ↖ ↗ ↘ and the fence wiped it
+//
+//   5 combine (no knights here):
+//
+//     a b c d e f g h
+//   8 . . . x . . x k
+//   7 . . . x . . x x
+//   6 . x x r x x x x        x = attacked
+//   5 . . . x . . p .
+//   4 . . . x . x . x
+//   3 . . . x . . . .
+//   2 . . . x . . . .        our king is attacked: check
+//   1 . . . x . . . .        d1 too, thanks to the see-through king: stepping back is no escape
 template <Color us>
 uint64_t Move_Generator<us>::get_enemy_attacks() const {
     uint64_t enemies  = board.colors[them];
-    uint64_t our_king = board.pieces[KING] & own_pieces();
-    uint64_t empty    = ~board.occupied() | our_king;
+    uint64_t blockers = enemies | (own_pieces() & ~board.pieces[KING]);   // every piece except our king
     uint64_t straight = (board.pieces[ROOK]   | board.pieces[QUEEN]) & enemies;
     uint64_t diagonal = (board.pieces[BISHOP] | board.pieces[QUEEN]) & enemies;
     uint64_t king     = board.pieces[KING]   & enemies;
@@ -330,17 +448,16 @@ uint64_t Move_Generator<us>::get_enemy_attacks() const {
 
     //                                 directions: 76543210
     //                                             ↘↙↗↖↓→↑←
-    constexpr __mmask8 DIAGONALS           =     0b11110000;
     constexpr __mmask8 WHITE_PAWN_CAPTURES =     0b00110000;   // white pawns capture ↖ ↗
     constexpr __mmask8 BLACK_PAWN_CAPTURES =     0b11000000;   // black pawns capture ↙ ↘
     constexpr __mmask8 PAWN_CAPTURES = them == WHITE ? WHITE_PAWN_CAPTURES : BLACK_PAWN_CAPTURES;
 
-    __m512i rays = replace(all_directions(straight), DIAGONALS, diagonal);      // 1
-    rays = slide(rays, all_directions(empty) & load(FENCE));                    // 2
-    rays = rays | replace(all_directions(king), PAWN_CAPTURES, king | pawns);   // 3
-    rays = step(rays);                                                          // 4
-    __m512i jumps = rotate(all_directions(knights), KNIGHT_JUMP) & load(KNIGHT_FENCE);
-    return _mm512_reduce_or_epi64(rays | jumps);                                // 5
+    __m512i rays  = sliders(straight, diagonal);                                    // 1
+    rays          = slide(rays, blockers);                                          // 2
+    rays          = rays | broadcast(king) | broadcast_to(PAWN_CAPTURES, pawns);    // 3
+    rays          = step(rays);                                                     // 4
+    __m512i jumps = knight_jumps(knights);
+    return combine(rays | jumps);                                                   // 5
 }
 
 template class Move_Generator<WHITE>;
