@@ -2,6 +2,25 @@
 
 #include <cstdint>
 
+// Precomputed answers, one entry per square (h1 = 0 ... a8 = 63, see board.h). Each entry is a
+// bitboard. Examples for e4:
+//
+//   pawn_attacks[WHITE][e4]  = d5 f5           where a white pawn on e4 captures
+//   pawn_attacks[BLACK][e4]  = d3 f3           where a black pawn on e4 captures
+//   king_attacks[e4]         = d3 e3 f3 d4 f4 d5 e5 f5
+//   knight_attacks[e4]       = c3 g3 d2 f2 c5 g5 d6 f6
+//
+// The rest is for rooks and bishops (see the top of move_generator.cpp):
+//
+//   rook_masks[d4]      = d2 d3 d5 d6 d7 b4 c4 e4 f4 g4    the squares where a piece would change
+//   bishop_masks[d4]    = b2 c3 e5 f6 g7 f2 e3 c5 b6       the moves (the edges never do)
+//
+//   rook_offsets[sq]    where square sq's rows start in sliding_attacks. h1 has 12 mask squares,
+//                       so 2^12 = 4096 rows: rook_offsets[h1] = 0, rook_offsets[g1] = 4096, ...
+//   bishop_offsets[sq]  the same for bishops, after all the rook rows: bishop_offsets[h1] = 102400
+//
+//   sliding_attacks     all those rows: the moves for every square and every pattern of pieces
+//                       on its mask. 102400 rook rows + 5248 bishop rows = 107648.
 struct Tables {
     uint64_t pawn_attacks[2][64];
     uint64_t king_attacks[64];
