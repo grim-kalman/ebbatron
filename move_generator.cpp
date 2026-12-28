@@ -136,7 +136,7 @@ uint64_t Move_Generator<us>::get_king_moves(Square square) const {
 // "is the neighbour empty" lands right on T. Here everything is empty, so g1 and c1 come out.
 // With a knight on b1, the test "toward a" fails for c1: only g1 comes out. back_rank keeps our
 // own side's squares. This only looks at empty squares and castling rights. Castling out
-// of check or past an attacked square is not caught here: that is a question for is_attacked.
+// of check or past an attacked square is not caught here: that is a question for can_castle_to.
 template <Color us>
 uint64_t Move_Generator<us>::get_castling_moves() const {
     uint64_t empty = ~board.occupied();
@@ -182,6 +182,37 @@ bool Move_Generator<us>::is_attacked(Square square) const {
            (get_queen_moves(square)  & board.pieces[QUEEN])  |
            (get_king_moves(square)   & board.pieces[KING])   |
            (pawn_attacks[us][square] & board.pieces[PAWN] & board.colors[them]);
+}
+
+// May the king castle to this square? `target` is one of the squares from get_castling_moves, so
+// the castling right is there and the squares between king and rook are empty. What is left is
+// the enemy. The king may not castle out of check, past an attacked square, or into check:
+//
+//     a b c d e f g h
+//   8 . . . . k . . .        short, target g1:
+//   7 . . . . . . . .          king    e1   not attacked
+//   6 . . . . . . . .          passed  f1   attacked by the bishop on c4    -> no
+//   5 . . . . . . . .
+//   4 . . b . . . . .        long, target c1:
+//   3 . . . . . . . .          king    e1   not attacked
+//   2 . . . . . . . .          passed  d1   not attacked                    -> yes
+//   1 R . . . K . . R
+//
+// The passed square lies halfway between king and target, so it is their average:
+//
+//   short   (e1 + g1) / 2 = (3 + 1) / 2 = 2 = f1
+//   long    (e1 + c1) / 2 = (3 + 5) / 2 = 4 = d1
+//
+// The target itself is not checked here. Castling into check is like any other move that leaves
+// the king attacked: the enemy takes the king on the next move. That trick can't catch the other
+// two squares, because by then the king has already left them.
+//
+// On long castling the rook also passes b1. An attacked b1 is fine: only the king's squares count.
+template <Color us>
+bool Move_Generator<us>::can_castle_to(Square target) const {
+    Square king   = us == WHITE ? E1 : E8;
+    Square passed = Square((king + target) / 2);
+    return !is_attacked(king) && !is_attacked(passed);
 }
 
 template class Move_Generator<WHITE>;

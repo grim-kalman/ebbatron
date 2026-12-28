@@ -111,6 +111,7 @@ public:
     uint64_t get_king_moves(Square square) const;
     uint64_t get_castling_moves() const;
     bool is_attacked(Square square) const;
+    bool can_castle_to(Square target) const;
 
     const Board &board;
 
