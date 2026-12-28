@@ -96,32 +96,6 @@ constexpr Pawn_Moves pawn_moves_for(uint64_t pawns, uint64_t empty, uint64_t ene
     };
 }
 
-// Who checks our king, and which of our pieces may not leave their line. An example (the one
-// worked out step by step above get_checks_and_pins in move_generator.cpp):
-//
-//     a b c d e f g h
-//   8 . . . . r . . k        checkers     = b4         the bishop checks our king
-//   7 . . . . . . . .        check_mask   = d2 c3 b4   to escape, block on d2 or c3 or take b4
-//   6 . . . . . . . .        pin_straight = e2 ... e8  our knight may only move on the e-file
-//   5 . . . . . . . .        pin_diagonal = (empty)
-//   4 . b . . N . . .
-//   3 . . . . . . . .
-//   2 . . . . . . . .
-//   1 q . B R K . . .
-//
-// check_mask is every square when nobody checks us, and no square in a double check (then only
-// the king may move). With these, every legal move becomes plain ANDs:
-//
-//   moves = piece_moves & check_mask;
-//   if (the piece is on pin_straight) moves &= pin_straight;
-//   if (the piece is on pin_diagonal) moves &= pin_diagonal;
-struct Checks_And_Pins {
-    uint64_t checkers;       // enemy pieces giving check
-    uint64_t check_mask;     // where a piece other than the king may move to
-    uint64_t pin_straight;   // the lines of pieces pinned along a rank or file, pinner included
-    uint64_t pin_diagonal;   // the same for diagonals
-};
-
 // The moves of one side. Move_Generator<WHITE>(board) generates white's moves and
 // Move_Generator<BLACK>(board) black's; `us` is the side to move and `them` the other one.
 // Every get_..._moves function answers with a bitboard of target squares.
@@ -140,7 +114,6 @@ public:
     uint64_t get_king_moves(Square square) const;
     uint64_t get_castling_moves() const;
     uint64_t get_enemy_attacks() const;
-    Checks_And_Pins get_checks_and_pins() const;
 
     const Board &board;
 

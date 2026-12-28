@@ -1,4 +1,3 @@
-#include <bit>
 #include <immintrin.h>
 #include "move_generator.h"
 #include "lookup_tables.h"
@@ -6,9 +5,6 @@
 
 #ifndef __AVX512F__
 #error "ebbatron needs AVX-512: build with -march=native on a CPU that has it"
-#endif
-#ifndef __AVX512VPOPCNTDQ__
-#error "ebbatron needs AVX-512 VPOPCNTDQ (Zen 4+, Ice Lake+): build with -march=native on a CPU that has it"
 #endif
 
 // =============================================================================================
@@ -188,8 +184,8 @@ alignas(64) static constexpr uint64_t KNIGHT_FENCE[8] = {
 //    │                   (maskz instead: the others become empty, z = zero)
 //    └────────────────── works on the whole 512-bit register
 //
-// Some helpers answer with 8 yes/no switches instead, one per direction (type __mmask8, see
-// DIAGONALS below).
+// Some helpers also take 8 yes/no switches, one per direction (type __mmask8, see DIAGONALS
+// below).
 //
 // static inline means there is no real function call: the compiler pastes the instruction in
 // wherever the helper is used. A helper costs nothing; it only gives the instruction a name.
@@ -361,124 +357,6 @@ static inline __m512i knight_jumps(uint64_t knights) { return rotate(broadcast(k
 //   combine([ c6   d7 d8   .   d5   .   .   g7   h4 ]) = c6 d5 d7 d8 g7 h4
 static inline uint64_t combine(__m512i bbs) { return _mm512_reduce_or_epi64(bbs); }
 
-// The same, but only the chosen directions; the others are left out:
-//
-//   combine(0b00010000, [ d1 c1 b1 a1   e2...e8   f1 g1 h1   .   d2 c3 b4   f2 g3 h4   .   . ])
-//     = d2 c3 b4                                       (only direction 4 is chosen)
-static inline uint64_t combine(__mmask8 directions, __m512i bbs) { return _mm512_mask_reduce_or_epi64(directions, bbs); }
-
-// ---- combine_straight_and_diagonal: the straight ones and the diagonal ones, apart ----------
-//
-// Like combine with chosen directions, but with two answers: the chosen straight directions
-// (0-3) OR-ed together, and the chosen diagonal directions (4-7) OR-ed together.
-//
-// The CPU can only OR direction 0 with direction 0 of another register, 1 with 1, and so on:
-// it can't OR two directions of the same register with each other. So to bring them together
-// we first MOVE them (swap them around), so that different directions line up, and then OR.
-//
-// Think of 4 friends in a row, each holding one card: A, B, C, D. Everyone should learn all 4.
-//
-//   round 1: friends 2 apart swap and keep both     A B C D  ->  AC BD CA DB
-//   round 2: neighbours swap and keep both          AC BD CA DB  ->  ABCD ABCD ABCD ABCD
-//
-// After 2 rounds every friend knows all 4 cards. Our 8 directions are two groups of 4 friends,
-// and every instruction works on all 8 at once, so both groups finish in the same 2 rounds.
-// The swaps never cross the middle, so straight and diagonal never mix:
-//
-//                          straight (0-3)      diagonal (4-7)
-//   start                  A   B   C   D       E   F   G   H
-//   round 1: swap          C   D   A   B       G   H   E   F       0<->2, 1<->3
-//            OR            AC  BD  CA  DB      EG  FH  GE  HF
-//   round 2: swap          BD  AC  DB  CA      FH  EG  HF  GE      0<->1, 2<->3
-//            OR            ABCD ...            EFGH ...
-//
-//   direction 0 = A|B|C|D = the straight answer      direction 4 = E|F|G|H = the diagonal answer
-//
-// The directions that aren't chosen are emptied first, so they add nothing to the OR. In the
-// example of get_checks_and_pins only direction 1 is chosen (P = its ray, e2 ... e8):
-//
-//   keep the chosen        .   P   .   .       .   .   .   .
-//   round 1                .   P   .   P       .   .   .   .
-//   round 2                P   P   P   P       .   .   .   .
-//                          straight = e2 ... e8                    diagonal = (empty)
-//
-// Doing combine twice (once for 0-3, once for 4-7) needs 2 x 3 folds; this needs 2 rounds for
-// both. Measured: 98 instead of 110 instructions, 2.50 instead of 3.30 ns.
-struct Straight_And_Diagonal { uint64_t straight, diagonal; };
-static inline Straight_And_Diagonal combine_straight_and_diagonal(__mmask8 directions, __m512i bbs) {
-    __m512i x = _mm512_maskz_mov_epi64(directions, bbs);   // keep the chosen, empty the others
-    x = x | _mm512_shuffle_i64x2(x, x, 0xB1);              // round 1: swap 0,1 <-> 2,3 and 4,5 <-> 6,7
-    x = x | _mm512_shuffle_epi32(x, _MM_PERM_BADC);        // round 2: swap 0 <-> 1, 2 <-> 3, ...
-    return {uint64_t(_mm_cvtsi128_si64(_mm512_castsi512_si128(x))),         // direction 0
-            uint64_t(_mm_cvtsi128_si64(_mm512_extracti64x2_epi64(x, 2)))};  // direction 4
-}
-
-// ---- overlap, count, directions_with: questions to all 8 directions -------------------------
-//
-// The examples are from get_checks_and_pins.
-//
-// In which directions do a and b share a square? 8 yes/no switches:
-//
-//   a (rays):       d1 c1 b1 a1   e2...e8   f1 g1 h1   .       d2 c3 b4   f2 g3 h4   .       .
-//   b (shooters):   e8 a1         e8 a1     e8 a1      e8 a1   b4 a1      b4 a1      b4 a1   b4 a1
-//   shared:         a1            e8        -          -       b4         -          -       -
-//
-//   overlap(a, b) = 0b00010011      (directions 0, 1 and 4; read right to left)
-static inline __mmask8 overlap(__m512i a, __m512i b) { return _mm512_test_epi64_mask(a, b); }
-
-// How many squares are in each of the 8 bitboards:
-//
-//   count([ c1 d1   e4   .   .   .   .   .   . ]) = [ 2   1   0   0   0   0   0   0 ]
-static inline __m512i count(__m512i bbs) { return _mm512_popcnt_epi64(bbs); }
-
-// Among the chosen directions, the ones whose count is exactly n. The others answer no:
-//
-//   direction:         0   1   2   3   4   5   6   7
-//   counts (shields):  2   1   0   0   0   0   0   0
-//   chosen (threats):  1   1   0   0   1   0   0   0        = 0b00010011
-//
-//   n = 0:             0   0   0   0   1   0   0   0        = 0b00010000
-//   n = 1:             0   1   0   0   0   0   0   0        = 0b00000010
-//
-// Directions 2, 3, 5, 6 and 7 have a count of 0 too, but they aren't chosen, so they answer no.
-static inline __mmask8 directions_with(__mmask8 directions, __m512i counts, uint64_t n) {
-    return _mm512_mask_cmpeq_epi64_mask(directions, counts, broadcast(n));
-}
-
-// ---- check_mask -----------------------------------------------------------------------------
-//
-// Where may a piece other than the king move to?
-//
-//   no checker      anywhere                                        (all 64 squares)
-//   one checker     block the line or take the checker               check_line | checkers
-//   two checkers    nowhere: one move can't stop two checks          (empty: only the king moves)
-//
-// Without ifs, with two tricks:
-//
-//   -uint64_t(yes or no): yes is 1, and -1 as a 64-bit number is all 64 bits set. No is 0, and
-//   -0 is 0. So a yes/no question becomes "every square" or "no square".
-//
-//   x & (x - 1) removes the lowest 1 of x. Subtracting 1 turns the lowest 1 into 0 and the 0s
-//   below it into 1s, and the AND keeps neither:
-//
-//     x         = 0101 1000        x         = 0000 1000
-//     x - 1     = 0101 0111        x - 1     = 0000 0111
-//     x & (x-1) = 0101 0000        x & (x-1) = 0000 0000     nothing left: x had at most one 1
-//
-// With checkers = b4 and check_line = d2 c3 b4 (the example of get_checks_and_pins):
-//
-//   none      = -(checkers == 0)                      = no square     (there is a checker)
-//   at_most_1 = -((checkers & (checkers - 1)) == 0)   = every square  (only one)
-//   result    = (check_line | checkers | none) & at_most_1  = d2 c3 b4
-//
-// With two checkers, say b4 and e8: checkers & (checkers - 1) = e8, not 0, so at_most_1 = no
-// square and the result is empty: only the king may move.
-static inline uint64_t check_mask(uint64_t checkers, uint64_t check_line) {
-    uint64_t none      = -uint64_t(checkers == 0);
-    uint64_t at_most_1 = -uint64_t((checkers & (checkers - 1)) == 0);
-    return (check_line | checkers | none) & at_most_1;
-}
-
 // =============================================================================================
 
 // All our pawn moves (see pawn_moves_for in move_generator.h for a worked example). The en passant
@@ -637,123 +515,6 @@ uint64_t Move_Generator<us>::get_enemy_attacks() const {
     rays          = step(rays);                                                     // 4
     __m512i jumps = knight_jumps(knights);
     return combine(rays | jumps);                                                   // 5
-}
-
-// ---- get_checks_and_pins --------------------------------------------------------------------
-//
-// Three questions about our king, answered once per position:
-//
-//   checkers       who gives check?
-//   check_mask     where may a piece other than the king move to?
-//   pin_straight   which of our pieces may only move along a rank or file?
-//   pin_diagonal   ... and which only along a diagonal?
-//
-// The idea: if an enemy rook on e8 can see our king on e1, then our king can see the rook too.
-// So instead of looking from every enemy piece, we look FROM THE KING, in all 8 directions at
-// once. Our own pieces don't stop this look (they are see-through): that is how pins show up.
-//
-// The example used in every step. We are white:
-//
-//     a b c d e f g h
-//   8 . . . . r . . k        enemy: r e8, b b4, q a1, k h8
-//   7 . . . . . . . .        ours:  K e1, N e4, R d1, B c1
-//   6 . . . . . . . .
-//   5 . . . . . . . .        straight = e8 a1    the enemy rooks and queens
-//   4 . b . . N . . .        diagonal = b4 a1    the enemy bishops and queens
-//   3 . . . . . . . .
-//   2 . . . . . . . .
-//   1 q . B R K . . .
-//
-// 0. Knights and pawns jump, so nothing can stand in their way, and they never pin anything. So
-//    they need no rays, just the tables: a knight that checks e1 stands where a knight ON e1
-//    would jump to (c2, d3, f3, g2), and a pawn that checks e1 stands where OUR pawn on e1
-//    would capture (d2, f2). No enemy knight or pawn stands there:   knight_pawn_checkers = (empty)
-//
-// 1. Rays from the king in all 8 directions, through our own pieces, onto the first enemy:
-//
-//      0 ←   d1 c1 b1 a1            through our R and B, onto the queen
-//      1 ↑   e2 e3 e4 e5 e6 e7 e8   through our N, onto the rook
-//      2 →   f1 g1 h1               to the edge: no enemy
-//      3 ↓   (empty)                the king is already on the edge
-//      4 ↖   d2 c3 b4               onto the bishop
-//      5 ↗   f2 g3 h4               to the edge: no enemy
-//      6 ↙   (empty)
-//      7 ↘   (empty)
-//
-//    A ray holds at most one enemy: the one at its end, because the ray stops there.
-//
-// 2. Is that enemy a slider that can shoot back along this line? A rook can't shoot along a
-//    diagonal and a bishop can't shoot along a rank. sliders() puts the straight shooters into
-//    directions 0-3 and the diagonal ones into 4-7, and overlap() asks every direction "does the
-//    ray share a square with its shooters?":
-//
-//      0 ←   ends on the queen a1     yes        4 ↖   ends on the bishop b4   yes
-//      1 ↑   ends on the rook e8      yes        5 ↗   no enemy                no
-//      2 →   no enemy                 no         6 ↙   empty                   no
-//      3 ↓   empty                    no         7 ↘   empty                   no
-//
-//                                 directions: 76543210
-//      threats                              = 00010011
-//
-// 3. If there are no threats, no slider checks us and nothing is pinned: only a knight or a pawn
-//    can give check. That is the usual case, and we stop here. A knight or pawn check can only be
-//    answered by taking the checker (you can't block a jump), so the check mask is its square;
-//    with no check at all every square is allowed. Two knights or pawns can't check at once in a
-//    real game: a double check always uncovers a slider, so it never reaches this exit.
-//
-// 4. Count our pieces in every ray: the shields between our king and the enemy. For a threat:
-//
-//      0 shields    nothing protects the king                             CHECK
-//      1 shield     it is the only one: it may not move off the line      PIN
-//      2 or more    even if one moves, another still shields              safe
-//
-//      0 ←   c1 d1   2   safe          1 ↑   e4   1   pin          4 ↖   -   0   check
-//
-//      check_directions = threats with 0 shields = 00010000      direction 4
-//      pin_directions   = threats with 1 shield  = 00000010      direction 1
-//
-//    Directions 2, 3, 5, 6 and 7 have 0 shields too, but they aren't threats: no check.
-//
-// 5. Collect the answers:
-//
-//      check_line   = the check rays together               = d2 c3 b4
-//      checkers     = the enemy in the check line, plus the
-//                     knight and pawn checkers              = b4
-//      pin_straight = the pinned rays among directions 0-3  = e2 e3 e4 e5 e6 e7 e8
-//      pin_diagonal = the pinned rays among directions 4-7  = (empty)
-//      check_mask   = check_line | checkers (one checker)   = d2 c3 b4
-//
-// Later every legal move is plain ANDs. Our pieces in the example:
-//
-//   rook d1     moves d2 ... d8                    & check_mask = d2       blocks the check
-//   bishop c1   moves b2 a3 d2 e3 f4 g5 h6         & check_mask = d2       blocks the check
-//   knight e4   moves d6 f6 c5 g5 c3 g3 d2 f2      & check_mask = c3 d2
-//                                                  & pin_straight = none   pinned: no moves
-//
-// The knight could block on c3 or d2, but then the rook on e8 would take our king. The pin line
-// catches that, without asking "is my king safe?" for every move.
-template <Color us>
-Checks_And_Pins Move_Generator<us>::get_checks_and_pins() const {
-    uint64_t enemies     = board.colors[them];
-    uint64_t king        = board.pieces[KING] & own_pieces();
-    Square   king_square = Square(std::countr_zero(king));                  // the king's square number
-    uint64_t straight    = (board.pieces[ROOK]   | board.pieces[QUEEN]) & enemies;
-    uint64_t diagonal    = (board.pieces[BISHOP] | board.pieces[QUEEN]) & enemies;
-    uint64_t knight_pawn_checkers = ((knight_attacks[king_square]   & board.pieces[KNIGHT]) |   // 0
-                                     (pawn_attacks[us][king_square] & board.pieces[PAWN])) & enemies;
-
-    __m512i  rays    = step(slide(broadcast(king), enemies));               // 1 only enemies block
-    __mmask8 threats = overlap(rays, sliders(straight, diagonal));          // 2
-    if (!threats) return {knight_pawn_checkers, knight_pawn_checkers ? knight_pawn_checkers : ~0ULL, 0, 0};   // 3
-
-    __m512i  shields          = count(rays & broadcast(own_pieces()));      // 4
-    __mmask8 check_directions = directions_with(threats, shields, 0);
-    __mmask8 pin_directions   = directions_with(threats, shields, 1);
-
-    uint64_t check_line = combine(check_directions, rays);                  // 5
-    uint64_t checkers   = (check_line & enemies) | knight_pawn_checkers;
-    auto [pin_straight, pin_diagonal] = combine_straight_and_diagonal(pin_directions, rays);
-    return {checkers, check_mask(checkers, check_line), pin_straight, pin_diagonal};
 }
 
 template class Move_Generator<WHITE>;
